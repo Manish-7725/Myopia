@@ -1,0 +1,163 @@
+<!-- FollowUp Modal (Bootstrap) -->
+<div class="modal fade" id="followupModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-white border-bottom-0 pb-0">
+                <div>
+                    <h5 class="modal-title fw-bold text-dark" id="followupModalTitle">New Follow-Up</h5>
+                    <p class="text-muted small m-0">Enter the latest clinical findings for the patient.</p>
+                </div>
+                <button class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body bg-light">
+                <form id="followupForm">
+                    <div class="card mb-4 border-0 shadow-sm">
+                        <div class="card-body">
+                            <h6 class="fw-bold text-muted mb-3 text-uppercase small">Visit Details</h6>
+                            <div class="row g-3">
+                                <div class="col-md-4 position-relative">
+                                    <label class="form-label" for="fuStudentId">Search</label>
+                                    <input type="text" class="form-control" name="fuStudentId" id="fuStudentId" required autocomplete="off">
+                                    <div id="fuStudentSuggestions" class="list-group position-absolute w-100 shadow-sm" 
+                                         style="z-index: 1050; display: none; max-height: 200px; overflow-y: auto; top: 100%;"></div>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label" for="fuVisitDate">Visit Date</label>
+                                    <input type="date" class="form-control" name="fuVisitDate" id="fuVisitDate" readonly>
+                                </div>
+                                <div class="col-md-4 d-flex align-items-end pb-2">
+                                    <div class="form-check form-switch">
+                                        <input class="form-check-input" type="checkbox" id="fuBackdateSwitch" onchange="toggleFuDateInput()">
+                                        <label class="form-check-label" for="fuBackdateSwitch"></label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card border-0 shadow-sm">
+                        <div class="card-body">
+                            <h6 class="fw-bold text-muted mb-3 text-uppercase small">Clinical Data</h6>
+                            <div class="row g-4">
+                                <!-- Uncorrected VA -->
+                                <div class="col-md-6">
+                                    <label class="form-label" for="ucva_re">Uncorrected Visual Acuity</label>
+                                    <div class="input-group">
+                                        <input type="text" name="ucva_re" class="form-control"
+                                            placeholder="Right Eye (OD)" id="ucva_re">
+                                        <input type="text" name="ucva_le" class="form-control"
+                                            placeholder="Left Eye (OS)">
+                                    </div>
+                                </div>
+                                <!-- Best Corrected VA -->
+                                <div class="col-md-6">
+                                    <label class="form-label" for="bcva_re">Best Corrected Visual Acuity</label>
+                                    <div class="input-group">
+                                        <input type="text" name="bcva_re" class="form-control"
+                                            placeholder="Right (e.g. 6//6)" id="bcva_re">
+                                        <input type="text" name="bcva_le" class="form-control"
+                                            placeholder="Left (e.g. 6//6)">
+                                    </div>
+                                </div>
+                                <!-- Cycloplegic SE -->
+                                <div class="col-md-6">
+                                    <label class="form-label" for="cycloplegic_auto_refraction_right_eye">Cycloplegic Refraction (SE)</label>
+                                    <div class="input-group">
+                                        <input type="text" name="cycloplegic_auto_refraction_right_eye"
+                                            class="form-control" placeholder="Right Eye" id="cycloplegic_auto_refraction_right_eye">
+                                        <input type="text" name="cycloplegic_auto_refraction_left_eye"
+                                            class="form-control" placeholder="Left Eye">
+                                    </div>
+                                </div>
+                                <!-- Axial Length -->
+                                <div class="col-md-6">
+                                    <label class="form-label" for="axial_length_re">Axial Length (mm)</label>
+                                    <div class="input-group">
+                                        <input type="text" name="axial_length_re" class="form-control"
+                                            placeholder="Right (e.g. 22.49)" id="axial_length_re">
+                                        <input type="text" name="axial_length_le" class="form-control"
+                                            placeholder="Left (e.g. 22.39)">
+                                    </div>
+                                </div>
+                                <!-- Keratometry -->
+                                <div class="col-md-6">
+                                    <label class="form-label" for="keratometry_re">Keratometry (K1/K2)</label>
+                                    <div class="input-group">
+                                        <input type="text" name="keratometry_re" class="form-control"
+                                            placeholder="Right Eye" id="keratometry_re">
+                                        <input type="text" name="keratometry_le" class="form-control"
+                                            placeholder="Left Eye">
+                                    </div>
+                                </div>
+                                <!-- Central Corneal Thickness -->
+                                <div class="col-md-6">
+                                    <label class="form-label" for="cct_re">Central Corneal Thickness (μm)</label>
+                                    <span class="text-muted small d-block mb-1">e.g. 583.43</span>
+                                    <div class="input-group">
+                                        <input type="text" name="cct_re" class="form-control"
+                                            placeholder="Right Eye" id="cct_re">
+                                        <input type="text" name="cct_le" class="form-control"
+                                            placeholder="Left Eye">
+                                    </div>
+                                </div>
+                                <!-- Anterior Segment -->
+                                <div class="col-md-6">
+                                    <label class="form-label" for="anterior_segment_re">Anterior Segment Findings</label>
+                                    <textarea name="anterior_segment_re" class="form-control" rows="2"
+                                        placeholder="Right Eye (OD)" id="anterior_segment_re"></textarea>
+                                    <textarea name="anterior_segment_le" class="form-control mt-2" rows="2"
+                                        placeholder="Left Eye (OS)"></textarea>
+                                </div>
+                                <!-- Fundus Findings -->
+                                <div class="col-md-6">
+                                    <label class="form-label" for="fundus_findings_re">Fundus Findings</label>
+                                    <textarea name="fundus_findings_re" class="form-control" rows="2"
+                                        placeholder="Right Eye (OD)" id="fundus_findings_re"></textarea>
+                                    <textarea name="fundus_findings_le" class="form-control mt-2" rows="2"
+                                        placeholder="Left Eye (OS)"></textarea>
+                                </div>
+                                <!-- Amblyopia or Strabismus -->
+                                <div class="col-12">
+                                    <label class="form-label d-block" for="amblyopiaYes">Amblyopia or Strabismus Present</label>
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="radio" name="amblyopia_or_strabismus"
+                                            id="amblyopiaYes" value="true">
+                                        <label class="form-check-label" for="amblyopiaYes">Yes</label>
+                                    </div>
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="radio" name="amblyopia_or_strabismus"
+                                            id="amblyopiaNo" value="false" checked>
+                                        <label class="form-check-label" for="amblyopiaNo">No</label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="d-none">
+                                <input name="spherical_re"><input name="spherical_le">
+                            </div>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer bg-white border-top-0">
+                <button class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button class="btn btn-info text-white" onclick="reviewFollowup()">Review</button>
+                <button class="btn btn-primary" id="followupSubmitBtn">Submit</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Followup Review Overlay (Centralized) -->
+<div id="followupReviewOverlay" class="review-overlay">
+    <div class="review-box">
+        <div class="review-header">
+            <h5 class="fw-bold mb-0 text-dark">Review Follow-Up</h5>
+            <button type="button" class="btn-close" onclick="closeFollowupReview()"></button>
+        </div>
+        <div id="followupReviewContent" class="review-body"></div>
+        <div class="review-footer">
+            <button class="btn btn-outline-secondary" onclick="editFollowup()">Edit</button>
+            <button class="btn btn-success" id="followupFinalSubmitBtn">Confirm</button>
+        </div>
+    </div>
+</div>

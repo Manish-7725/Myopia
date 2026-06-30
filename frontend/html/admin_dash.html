@@ -1,0 +1,1808 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Admin Dashboard • Myopia Study</title>
+    <!-- Favicon -->
+    <link rel="icon"
+        href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>👁️</text></svg>">
+    <!-- Stylesheets -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" />
+    <!-- Bootstrap 5 CSS -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" />
+    <!-- SweetAlert2 CSS -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="/static/css/dashboard_sidebar.css?v=20260309-1" />
+    <link rel="stylesheet" href="/static/css/admin_dash.css?v=20260224-1" />
+</head>
+
+<body>
+    <!-- Toast Container for Notifications -->
+    <div id="toast-container" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1080"></div>
+    <!-- Sidebar Overlay for Mobile -->
+    <div class="sidebar-overlay"></div>
+    <!-- SIDEBAR -->
+    <aside id="sidebar">
+        <button class="btn-close-sidebar">
+            <i class="fa-solid fa-xmark"></i>
+        </button>
+        <div class="sidebar-brand">
+            <div
+                class="bg-primary bg-gradient rounded-4 p-2 d-flex align-items-center justify-content-center text-white shadow-sm sidebar-brand-icon">
+                <i class="fa-solid fa-eye fs-5"></i>
+            </div>
+            <span class="fs-5">Myopia Study</span>
+        </div>
+        <nav class="flex-column mt-4">
+            <div class="sidebar-heading">Admin Menu</div>
+            <!-- Dashboard -->
+            <div class="nav-link active" id="nav-dashboard-link" data-action="showSection" data-target="dashboard">
+                <i class="bi bi-grid-1x2-fill"></i>
+                <span>Dashboard</span>
+            </div>
+            <!-- Students -->
+            <div class="nav-link" id="nav-patients-link" data-action="showSection" data-target="patients">
+                <i class="bi bi-people-fill"></i>
+                <span>Students</span>
+            </div>
+            <!-- Follow-Ups -->
+            <div class="nav-link" id="nav-followups-link" data-action="showSection" data-target="followups">
+                <i class="bi bi-calendar-check-fill"></i>
+                <span>Follow-Ups</span>
+            </div>
+            <!-- Forms & Data -->
+            <div class="nav-link" id="nav-forms-link" data-action="showSection" data-target="forms">
+                <i class="bi bi-clipboard-data-fill"></i>
+                <span>Forms & Data</span>
+            </div>
+            <!-- Advanced Query Builder -->
+            <div class="nav-link" id="nav-query-builder-link" data-action="showSection" data-target="query-builder">
+                <i class="bi bi-funnel-fill"></i>
+                <span>Query Builder</span>
+            </div>
+            <!-- Users & Admin -->
+            <div class="nav-link" id="nav-users-link" data-action="showSection" data-target="users">
+                <i class="bi bi-person-gear"></i>
+                <span>Users & Admin</span>
+            </div>
+        </nav>
+        <div class="sidebar-footer">
+            <div class="d-flex align-items-center gap-3 mb-4">
+                <img id="sidebarUserAvatar"
+                    src="https://ui-avatars.com/api/?name=User&background=0ea5e9&color=fff&size=128"
+                    class="rounded-circle shadow-sm user-avatar-medium">
+                <div>
+                    <div id="sidebarUserName" class="fw-bold text-dark fs-6">--</div>
+                    <small id="sidebarUserRole" class="text-muted fw-medium text-sm">--</small>
+                </div>
+            </div>
+            <button class="btn btn-light w-100 text-danger fw-bold justify-content-center" id="logout-button">
+                <i class="fas fa-sign-out-alt"></i> Logout
+            </button>
+        </div>
+    </aside>
+    <!-- MAIN WRAPPER -->
+    <div id="content-wrapper">
+        <!-- TOP NAVBAR -->
+        <nav class="main-navbar">
+            <div class="d-flex align-items-center navbar-left">
+                <!-- Mobile Toggle -->
+                <button class="btn btn-light d-lg-none d-flex align-items-center justify-content-center me-3 top-control-btn" id="mobileSidebarToggle" aria-label="Toggle navigation">
+                    <i class="fa-solid fa-bars"></i>
+                </button>
+                <!-- Desktop Toggle -->
+                <button class="btn btn-light d-none d-lg-flex align-items-center justify-content-center me-3 top-control-btn" id="desktopSidebarToggle" aria-label="Collapse navigation">
+                    <i class="fa-solid fa-bars fa-lg"></i>
+                </button>
+                <div class="navbar-title-wrap d-none d-sm-flex">
+                    <span class="navbar-title-kicker">Medical Workspace</span>
+                    <h5 class="mb-0 fw-bold text-secondary fs-6"><i class="bi bi-house-door me-2"></i>Myopia Study Portal</h5>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2 gap-md-3 navbar-right-controls">
+                <button
+                    class="btn btn-light rounded-circle p-0 d-flex align-items-center justify-content-center top-control-btn"
+                    id="themeToggleBtn" data-action="toggleTheme" aria-label="Toggle theme">
+                    <i class="bi bi-moon-fill"></i>
+                </button>
+                <!-- Notifications -->
+                <div class="dropdown">
+                    <button class="btn btn-light rounded-circle p-0 d-flex align-items-center justify-content-center top-control-btn position-relative"
+                        data-bs-toggle="dropdown">
+                        <i class="bi bi-bell"></i>
+                        <!-- <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger"
+       style="font-size: 0.6rem">3</span> -->
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end border-0 shadow-lg mt-2 dropdown-menu-notifications">
+                        <li>
+                            <h6 class="dropdown-header">Notifications</h6>
+                        </li>
+                        <li>
+                            <div class="p-3 text-center text-muted small">No new notifications</div>
+                        </li>
+                        <li>
+                            <hr class="dropdown-divider">
+                        </li>
+                        <li>
+                            <a class="dropdown-item text-center small text-muted" href="#">View All Notifications</a>
+                        </li>
+                    </ul>
+                </div>
+                <!-- Profile Dropdown -->
+                <div class="dropdown">
+                    <a href="#" class="d-flex align-items-center text-decoration-none dropdown-toggle text-dark nav-profile-trigger"
+                        id="profileDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+                        <div class="d-flex flex-column align-items-end me-3 d-none d-md-block">
+                            <span id="navbarUserName" class="small fw-bold text-dark">--</span>
+                            <span id="navbarUserRole" class="badge bg-danger bg-opacity-10 text-danger small">--</span>
+                        </div>
+                        <img id="navbarUserAvatar"
+                            src="https://ui-avatars.com/api/?name=User&background=0ea5e9&color=fff&size=128"
+                            class="rounded-circle user-avatar-small">
+                    </a>
+                    <ul class="dropdown-menu dropdown-menu-end border-0 shadow-lg mt-2 p-2 rounded-4 profile-dropdown-menu"
+                        aria-labelledby="profileDropdown">
+                        <li>
+                            <h6 id="dropdownUserName" class="dropdown-header">--</h6>
+                            <small id="dropdownUserRole" class="text-muted ps-3">--</small>
+                        </li>
+                        <li>
+                            <a class="dropdown-item rounded-2 py-2" href="#" data-action="openEditProfile"><i
+                                    class="bi bi-person me-2"></i>My Profile</a>
+                        </li>
+                        <li>
+                            <a class="dropdown-item rounded-2 py-2" href="#"><i
+                                    class="bi bi-gear me-2"></i>Preferences</a>
+                        </li>
+                        <li>
+                            <hr class="dropdown-divider">
+                        </li>
+                        <li>
+                            <a class="dropdown-item rounded-2 py-2 text-danger" href="#" id="logout-link"><i
+                                    class="bi bi-box-arrow-right me-2"></i>Logout</a>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </nav>
+        <!-- CONTENT AREA -->
+        <div id="main-content">
+            <!-- ===================== DASHBOARD ===================== -->
+            <section id="dashboard" class="spa-section active">
+                <div class="dashboard-hero mb-5">
+                    <div>
+                        <p class="badge-soft mb-3 d-inline-flex align-items-center gap-2">
+                            <i class="bi bi-activity"></i> Myopia Study • Daily Ops
+                        </p>
+                        <div class="hero-title">Clinician Command Center</div>
+                        <div class="hero-subtitle">Track patient load, follow-ups, and data quality in real time.</div>
+                        <div class="hero-actions mt-3">
+                            <button class="btn btn-outline-info" data-bs-toggle="modal" data-bs-target="#webcamModal" data-mode="identify">
+                                <i class="bi bi-person-bounding-box me-2"></i>Identify Student
+                            </button>
+                            <button class="btn btn-primary" data-action="openNewClinicalEntry">
+                                <i class="bi bi-plus-lg me-2"></i>New Clinical Entry
+                            </button>
+                            <button class="btn btn-outline-primary" data-action="openNewFollowup">
+                                <i class="bi bi-calendar-plus me-2"></i>Schedule Follow-up
+                            </button>
+                        </div>
+                    </div>
+                    <div class="vitals-stack">
+                        <div class="vital-pill">
+                            <span class="dot"></span>
+                            <div>
+                                <div class="small text-muted">Active Clinicians</div>
+                                <div class="fw-bold" id="activeClinicians">--</div>
+                            </div>
+                        </div>
+                        <div class="vital-pill">
+                            <span class="dot" style="background:var(--accent-green);box-shadow:0 0 0 6px rgba(31,191,143,.12)"></span>
+                            <div>
+                                <div class="small text-muted">Forms Today</div>
+                                <div class="fw-bold" id="formsSubmittedToday">--</div>
+                            </div>
+                        </div>
+                        <div class="vital-pill">
+                            <span class="dot" style="background:var(--accent-amber);box-shadow:0 0 0 6px rgba(245,158,11,.12)"></span>
+                            <div>
+                                <div class="small text-muted">Flagged Records</div>
+                                <div class="fw-bold">12</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="kpi-grid mb-4">
+                    <div class="kpi-card">
+                        <div class="metric-icon bg-soft-blue"><i class="bi bi-person-fill"></i></div>
+                        <div>
+                            <div class="kpi-label">Total Users</div>
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="kpi-value" id="totalUsers">--</span>
+                                <span class="trend-chip"><i class="bi bi-arrow-up-right"></i> 4.2%</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="metric-icon bg-soft-green"><i class="bi bi-people-fill"></i></div>
+                        <div>
+                            <div class="kpi-label">Students</div>
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="kpi-value" id="totalStudents">--</span>
+                                <span class="kpi-trend up">+28 this week</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="metric-icon bg-soft-purple"><i class="bi bi-activity"></i></div>
+                        <div>
+                            <div class="kpi-label">Data Completeness</div>
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="kpi-value">94%</span>
+                                <span class="kpi-trend flat">stable</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="metric-icon bg-soft-orange"><i class="bi bi-clipboard2-check"></i></div>
+                        <div>
+                            <div class="kpi-label">Follow-ups Due</div>
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="kpi-value">37</span>
+                                <span class="kpi-trend down">-6 vs last week</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="section-shell mb-4">
+                    <div class="section-head">
+                        <div>
+                            <h5 class="mb-1 fw-bold">Patient Queue</h5>
+                            <div class="panel-meta">Today's upcoming appointments</div>
+                        </div>
+                        <button class="btn btn-outline-primary btn-sm">View Schedule</button>
+                    </div>
+                    <div class="patient-queue" id="patientQueue">
+                        <div class="queue-card">
+                            <div class="avatar-img rounded-3 bg-soft-blue d-flex align-items-center justify-content-center text-primary fw-bold">LK</div>
+                            <div>
+                                <div class="fw-bold">Lena Kaur</div>
+                                <div class="text-muted small">09:30 AM • Grade 8</div>
+                            </div>
+                            <span class="tag alert">High Priority</span>
+                        </div>
+                        <div class="queue-card">
+                            <div class="avatar-img rounded-3 bg-soft-green d-flex align-items-center justify-content-center text-success fw-bold">MR</div>
+                            <div>
+                                <div class="fw-bold">Mohit Rao</div>
+                                <div class="text-muted small">10:15 AM • Grade 7</div>
+                            </div>
+                            <span class="tag safe">Routine</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="section-shell table-card-view">
+                    <div class="section-head">
+                        <div>
+                            <h5 class="mb-1 fw-bold">Recent Activity</h5>
+                            <div class="panel-meta">Latest system actions and clinician updates</div>
+                        </div>
+                    </div>
+                    <div class="table-responsive table-scroll">
+                        <table class="table table-modern table-sm align-middle mb-0" id="recentActivityTable">
+                            <thead>
+                                <tr>
+                                    <th class="ps-4">Type</th>
+                                    <th>Timestamp</th>
+                                    <th>User</th>
+                                    <th>Action</th>
+                                    <th>Details</th>
+                                    <th class="text-end pe-4">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="recentActivityBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+            <!-- ===================== STUDENTS ===================== -->
+            <section id="patients" class="spa-section">
+                <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-5">
+                    <div>
+                        <h2 class="section-title mb-2">Student Management</h2>
+                        <nav aria-label="breadcrumb">
+                            <ol class="breadcrumb">
+                                <li class="breadcrumb-item">
+                                    <a href="#" data-action="showSection" data-target="dashboard">Dashboard</a>
+                                </li>
+                                <li class="breadcrumb-item active">Students</li>
+                            </ol>
+                        </nav>
+                    </div>
+                    <button class="btn btn-primary" data-action="openImportModal">
+                        <i class="bi bi-upload me-2"></i>Import Students
+                    </button>
+                </div>
+                <!-- Filters and Search -->
+                <div class="card border-0 shadow-sm mb-4">
+                    <div class="card-body p-4 d-flex justify-content-between">
+                        <div class="input-group search-input-group">
+                            <span class="input-group-text bg-white border-end-0 ps-3"><i
+                                    class="bi bi-search text-muted"></i></span>
+                            <input type="text" id="patientSearchInput"
+                                class="form-control border-start-0 ps-1 bg-white shadow-none"
+                                placeholder="Search by name, student ID, or school name...">
+                        </div>
+                        <div class="dropdown">
+                            <button class="btn btn-outline-primary dropdown-toggle" type="button" id="filterDropdown"
+                                data-bs-toggle="dropdown" aria-expanded="false">
+                                <i class="bi bi-funnel me-1"></i> Filters
+                            </button>
+                            <div class="dropdown-menu dropdown-menu-end p-4 filter-dropdown-large"
+                                aria-labelledby="filterDropdown">
+                                <div class="row g-3">
+                                    <div class="col-md-6">
+                                        <label class="form-label small fw-bold" for="genderFilter">Gender</label>
+                                        <select id="genderFilter" class="form-select">
+                                            <option value="">All Genders</option>
+                                            <option value="Male">Male</option>
+                                            <option value="Female">Female</option>
+                                            <option value="Other">Other</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label small fw-bold" for="statusFilter">Status</label>
+                                        <select id="statusFilter" class="form-select">
+                                            <option value="">All Status</option>
+                                            <option value="active">Active</option>
+                                            <option value="locked">Locked</option>
+                                            <option value="flagged">Flagged</option>
+                                            <option value="inactive">Inactive</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label small fw-bold" for="dateFromFilter">From Date</label>
+                                        <input type="date" id="dateFromFilter" class="form-control">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label small fw-bold" for="dateToFilter">To Date</label>
+                                        <input type="date" id="dateToFilter" class="form-control">
+                                    </div>
+                                    <div class="col-12 text-end mt-4">
+                                        <button class="btn btn-outline-secondary me-2" data-action="clearPatientFilters">
+                                            <i class="bi bi-x-circle me-1"></i>Clear
+                                        </button>
+                                        <button class="btn btn-primary" data-action="applyPatientFilters">
+                                            <i class="bi bi-funnel me-1"></i>Apply Filters
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <!-- Global Student Table -->
+                <div class="card border-0 shadow-sm ">
+                    <div class="card-header bg-white border-bottom-0 py-4">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div class="d-flex align-items-center gap-3">
+                                <h5 class="mb-0 fw-bold text-dark">Global Student Table</h5>
+                                <div id="studentBulkActions" class="d-none align-items-center gap-2">
+                                    <span class="text-muted small border-end pe-2 me-1" id="studentSelectedCount">0
+                                        selected</span>
+                                    <button class="btn btn-sm btn-outline-danger" data-action="bulkDeleteStudents">
+                                        <i class="bi bi-trash me-1"></i> Delete
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-primary" data-action="bulkExportStudents">
+                                        <i class="bi bi-download me-1"></i> Export
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-warning" data-action="bulkFlagStudents">
+                                        <i class="bi bi-flag me-1"></i> Flag
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="d-flex gap-2">
+                                <button class="btn btn-sm btn-outline-info" data-action="showFlaggedStudents">
+                                    <i class="bi bi-flag me-1"></i>Flagged
+                                </button>
+                                <button class="btn btn-sm btn-outline-warning" data-action="showLockedStudents">
+                                    <i class="bi bi-lock me-1"></i>Locked
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="card shadow-sm border-0 overflow-hidden">
+                        <div class="table-responsive table-responsive-scroll table-scroll" id="studentsTableContainer">
+                            <table class="table table-modern table-sm align-middle mb-0" id="studentsTable">
+                                <thead>
+                                    <tr>
+                                        <th scope="col" class="ps-4" style="width: 50px;">
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" id="selectAllStudents">
+                                            </div>
+                                        </th>
+                                        <th>Student ID</th>
+                                        <th>Student Name</th>
+                                        <th>Age</th>
+                                        <th>Gender</th>
+                                        <th>School Name</th>
+                                        <th>Status</th>
+                                        <th>Last Visit</th>
+                                        <th></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="studentsTableBody" class="student-list">
+                                    <!-- Populated by JS -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="card-footer bg-white border-top-0 py-4">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center">
+                            <div class="d-flex align-items-center gap-3">
+                                <small class="text-muted fw-medium" id="patientPaginationInfo">Showing 0 entries</small>
+                            </div>
+                            <div class="btn-group shadow-sm">
+                                <button class="btn btn-white border px-3" id="patientPrevBtn"
+                                    data-action="prevPatientPage">
+                                    <i class="bi bi-chevron-left"></i>
+                                </button>
+                                <button class="btn btn-white border px-3" id="patientNextBtn"
+                                    data-action="nextPatientPage">
+                                    <i class="bi bi-chevron-right"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+            <!-- ===================== FOLLOW-UPS ===================== -->
+            <section id="followups" class="spa-section">
+                <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-5">
+                    <div>
+                        <h2 class="section-title mb-2">Follow-Up Management</h2>
+                        <nav aria-label="breadcrumb">
+                            <ol class="breadcrumb">
+                                <li class="breadcrumb-item">
+                                    <a href="#" data-action="showSection" data-target="dashboard">Dashboard</a>
+                                </li>
+                                <li class="breadcrumb-item active">Follow-Ups</li>
+                            </ol>
+                        </nav>
+                    </div>
+                    <button class="btn btn-primary shadow-sm" data-action="openNewFollowup">
+                        <i class="bi bi-plus-lg me-2"></i>New Follow-Up
+                    </button>
+                </div>
+                <!-- Follow-Up Management Overview removed per request -->
+                <div class="card border-0 bg-transparent shadow-none">
+                    <div class="card mb-5 border-0 shadow-sm">
+                        <div class="card-body p-4">
+                            <div class="row">
+                                <div class="col-md-5">
+                                    <div class="input-group">
+                                        <span class="input-group-text bg-white border-end-0 ps-3"><i
+                                                class="bi bi-search text-muted"></i></span>
+                                        <input type="text" id="followupSearchInput"
+                                            class="form-control border-start-0 bg-white shadow-none"
+                                            placeholder="Search student...">
+                                    </div>
+                                </div>
+                                <div class="col-md-7 text-end">
+                                    <div class="row g-3 justify-content-end">
+                                        <div class="col-md-4">
+                                            <select id="followupClinicianFilter" class="form-select">
+                                                <option value="">All Clinicians</option>
+                                                <!-- Populated by JS -->
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <!-- Hidden inputs for JS compat -->
+                                    <input type="hidden" id="followupDateFromFilter">
+                                    <input type="hidden" id="followupDateToFilter">
+                                    <input type="hidden" id="followupDateFilter">
+                                    <input type="hidden" id="followupStatusFilter">
+                                    <input type="hidden" id="followupSchoolFilter">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="card shadow-sm border-0 overflow-hidden">
+                        <div class="table-responsive table-scroll">
+                            <table class="table table-modern table-sm align-middle mb-0" id="followupsTable">
+                                <thead>
+                                    <tr>
+                                        <th scope="col" class="ps-4" style="width: 50px;">
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" id="selectAllFollowups">
+                                            </div>
+                                        </th>
+                                        <th>Student Name</th>
+                                        <th>Follow-up ID</th>
+                                        <th>School</th>
+                                        <th>Status</th>
+                                        <th>Last Visit</th>
+                                        <th class="text-end pe-4">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="followupsTableBody">
+                                    <!-- JS Populated -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="d-flex flex-wrap justify-content-between align-items-center mt-4">
+                        <small class="text-muted fw-medium" id="followupPaginationInfo">Showing 0</small>
+                        <div class="btn-group shadow-sm">
+                            <button class="btn btn-white border px-3" id="followupPrevBtn"
+                                data-action="prevFollowupPage">Prev</button>
+                            <button class="btn btn-white border px-3" id="followupNextBtn"
+                                data-action="nextFollowupPage">Next</button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+            <!-- ===================== FORMS & DATA CONTROL ===================== -->
+            <section id="forms" class="spa-section">
+                <!-- 1. LIST VIEW STATE -->
+                <div id="formsListState">
+                    <!-- Header -->
+                    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
+                        <div>
+                            <h2 class="section-title mb-1">Forms & Data</h2>
+                            <nav aria-label="breadcrumb">
+                                <ol class="breadcrumb">
+                                    <li class="breadcrumb-item">
+                                        <a href="#" data-action="showSection" data-target="dashboard">Dashboard</a>
+                                    </li>
+                                    <li class="breadcrumb-item active">Forms & Data</li>
+                                </ol>
+                            </nav>
+                        </div>
+                        <div class="d-flex gap-2 mt-3 mt-md-0">
+                            <button class="btn btn-outline-primary" data-action="openNewFollowup">
+                                <i class="bi bi-calendar-plus me-2"></i>Follow-Up
+                            </button>
+                            <button class="btn btn-primary" data-action="openNewClinicalEntry">
+                                <i class="bi bi-plus-lg me-2"></i>New Entry
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Main Data Card -->
+                    <div class="card border-0 shadow-sm">
+                        <!-- Toolbar -->
+                        <div class="card-header bg-white border-bottom py-3">
+                            <div class="row g-3 align-items-center">
+                                <!-- Search -->
+                                <div class="col-md-5 col-lg-4">
+                                    <div class="input-group">
+                                        <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi bi-search"></i></span>
+                                        <input type="text" id="formsSearchInput" class="form-control bg-light border-start-0 shadow-none" placeholder="Search ID, student, school...">
+                                    </div>
+                                </div>
+                                <!-- Actions -->
+                                <div class="col-md-7 col-lg-8 text-md-end">
+                                    <div class="d-inline-flex gap-2">
+                                        <button class="btn btn-white border shadow-sm" type="button" data-bs-toggle="collapse" data-bs-target="#formsFiltersPanel">
+                                            <i class="bi bi-funnel me-1"></i> Filters
+                                        </button>
+                                        
+                                        <button class="btn btn-white border shadow-sm" data-action="openImportModal">
+                                            <i class="bi bi-upload me-1"></i> Import
+                                        </button>
+                                        <button class="btn btn-white border shadow-sm" data-bs-toggle="modal" data-bs-target="#exportDataModal">
+                                            <i class="bi bi-download me-1"></i> Export
+                                        </button>
+                                        <!-- Form Builder Feature Disabled
+                                        <button class="btn btn-white border shadow-sm" data-action="openFormBuilder" title="Form Builder">
+                                            <i class="bi bi-tools"></i>
+                                        </button>
+                                        -->
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Collapsible Filters Panel -->
+                            <div class="collapse mt-3" id="formsFiltersPanel">
+                                <div class="bg-light p-4 rounded-3 border">
+                                    <div class="row g-3">
+                                        <div class="col-md-3">
+                                            <label class="form-label small fw-bold text-muted" for="formsStatusFilter">Status</label>
+                                            <select class="form-select form-select-sm" id="formsStatusFilter">
+                                                <option value="">All Status</option>
+                                                <option value="draft">Draft</option>
+                                                <option value="submitted">Submitted</option>
+                                                <option value="validated">Validated</option>
+                                                <option value="flagged">Flagged</option>
+                                                <option value="locked">Locked</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label small fw-bold text-muted" for="formsUserFilter">Submitted By</label>
+                                            <select class="form-select form-select-sm" id="formsUserFilter">
+                                                <option value="">All Users</option>
+                                                <!-- Populated by JS -->
+                                            </select>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label small fw-bold text-muted" for="formsDateFrom">From Date</label>
+                                            <input type="date" class="form-control form-control-sm" id="formsDateFrom">
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label small fw-bold text-muted" for="formsDateTo">To Date</label>
+                                            <input type="date" class="form-control form-control-sm" id="formsDateTo">
+                                        </div>
+                                        <div class="col-12 text-end">
+                                            <button class="btn btn-sm btn-link text-decoration-none text-muted me-2" data-action="clearFormsFilters">Clear Filters</button>
+                                            <button class="btn btn-sm btn-primary" data-action="applyFormsFilters">Apply</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Bulk Actions Bar (Hidden by default) -->
+                        <div id="bulkActionsCard" class="bg-primary bg-opacity-10 border-bottom p-2 px-3" style="display: none;">
+                            <div class="d-flex align-items-center justify-content-between">
+                                <span class="small fw-bold text-primary" id="selectedCount">0 selected</span>
+                                <div class="btn-group btn-group-sm">
+                                    <button class="btn btn-light border text-success" data-action="bulkValidateForms"><i class="bi bi-check-circle me-1"></i>Validate</button>
+                                    <button class="btn btn-light border text-warning" data-action="bulkFlagForms"><i class="bi bi-flag me-1"></i>Flag</button>
+                                    <button class="btn btn-light border text-danger" data-action="bulkLockForms"><i class="bi bi-lock me-1"></i>Lock</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Table -->
+                        <div class="table-responsive table-scroll table-card-view">
+                            <table class="table table-modern table-sm align-middle mb-0" id="formsTable">
+                                <thead>
+                                    <tr>
+                                        <th scope="col" class="ps-4" style="width: 40px;">
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" id="selectAllForms">
+                                            </div>
+                                        </th>
+                                        <th>Student</th>
+                                        <th>Form ID</th>
+                                        <th>School</th>
+                                        <th>Status</th>
+                                        <th>Date</th>
+                                        <th class="text-end pe-4">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="formsTableBody">
+                                    <!-- Populated by JS -->
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <!-- Empty State -->
+                        <div id="formsEmptyState" class="text-center py-5" style="display: none;">
+                            <div class="mb-3">
+                                <div class="bg-light rounded-circle d-inline-flex align-items-center justify-content-center" style="width: 64px; height: 64px;">
+                                    <i class="bi bi-inbox text-muted fs-3"></i>
+                                </div>
+                            </div>
+                            <h6 class="text-dark">No forms found</h6>
+                            <p class="text-muted small mb-0">Try adjusting your search or filters.</p>
+                        </div>
+
+                        <!-- Pagination -->
+                        <div class="card-footer bg-white border-top-0 py-3">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <small class="text-muted" id="formsPaginationInfo">Showing 0 forms</small>
+                                <div class="btn-group btn-group-sm">
+                                    <button class="btn btn-outline-secondary" id="formsPrevBtn" data-action="prevFormsPage" disabled><i class="bi bi-chevron-left"></i></button>
+                                    <button class="btn btn-outline-secondary" id="formsNextBtn" data-action="nextFormsPage" disabled><i class="bi bi-chevron-right"></i></button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. EXPORT MODAL (New) -->
+                <div class="modal fade" id="exportDataModal" tabindex="-1" aria-hidden="true">
+                    <div class="modal-dialog modal-dialog-centered">
+                        <div class="modal-content border-0 shadow">
+                            <div class="modal-header border-bottom-0">
+                                <h5 class="modal-title fw-bold">Export Data</h5>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                            </div>
+                            <div class="modal-body">
+                                <div class="row g-3">
+                                    <div class="col-12">
+                                        <label class="form-label small fw-bold" for="exportFormat">Format</label>
+                                        <select class="form-select" id="exportFormat">
+                                            <option value="excel">Excel (.xlsx)</option>
+                                            <option value="csv">CSV (.csv)</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-12">
+                                        <label class="form-label small fw-bold" for="exportQuickRange">Quick Date Range</label>
+                                        <select class="form-select" id="exportQuickRange">
+                                            <option value="custom" selected>Custom Range</option>
+                                            <option value="today">Today</option>
+                                            <option value="7days">Last 7 Days</option>
+                                            <option value="30days">Last 30 Days</option>
+                                            <option value="thisMonth">This Month</option>
+                                            <option value="lastMonth">Last Month</option>
+                                            <option value="all">All Time</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small fw-bold" for="exportDateFrom">From Date</label>
+                                        <input type="date" class="form-control" id="exportDateFrom">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small fw-bold" for="exportDateTo">To Date</label>
+                                        <input type="date" class="form-control" id="exportDateTo">
+                                    </div>
+                                    <div class="col-12">
+                                        <label class="form-label small fw-bold mb-2" for="sectionA">Include Sections</label>
+                                        <div class="d-flex flex-wrap gap-2">
+                                            <div class="form-check form-check-inline">
+                                                <input class="form-check-input" type="checkbox" id="sectionA" value="A" checked>
+                                                <label class="form-check-label small" for="sectionA">Demographics</label>
+                                            </div>
+                                            <div class="form-check form-check-inline">
+                                                <input class="form-check-input" type="checkbox" id="sectionB" value="B" checked>
+                                                <label class="form-check-label small" for="sectionB">Lifestyle</label>
+                                            </div>
+                                            <div class="form-check form-check-inline">
+                                                <input class="form-check-input" type="checkbox" id="sectionC" value="C" checked>
+                                                <label class="form-check-label small" for="sectionC">Environment</label>
+                                            </div>
+                                            <div class="form-check form-check-inline">
+                                                <input class="form-check-input" type="checkbox" id="sectionD" value="D" checked>
+                                                <label class="form-check-label small" for="sectionD">History</label>
+                                            </div>
+                                            <div class="form-check form-check-inline">
+                                                <input class="form-check-input" type="checkbox" id="sectionE" value="E" checked>
+                                                <label class="form-check-label small" for="sectionE">Awareness</label>
+                                            </div>
+                                            <div class="form-check form-check-inline">
+                                                <input class="form-check-input" type="checkbox" id="sectionF" value="F" checked>
+                                                <label class="form-check-label small" for="sectionF">Ocular</label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="modal-footer border-top-0">
+                                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                                <button type="button" class="btn btn-primary" data-action="downloadCleanDataset">
+                                    <i class="bi bi-download me-2"></i>Download
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. FORM BUILDER STATE (Preserved) -->
+                <div id="formBuilderState" style="display: none;">
+                    <div class="d-flex align-items-center mb-4">
+                        <button class="btn btn-white border shadow-sm me-3" data-action="closeFormBuilder">
+                            <i class="fa fa-arrow-left"></i>
+                        </button>
+                        <div>
+                            <h3 class="fw-bold m-0 text-dark">Form Builder</h3>
+                            <p class="text-muted small m-0">Manage dynamic questions for the clinical entry form.</p>
+                        </div>
+                    </div>
+                    <div class="row g-4">
+                        <!-- Add Question Form -->
+                        <div class="col-md-4">
+                            <div class="card border-0 shadow-sm sticky-top sticky-offset">
+                                <div class="card-header bg-white fw-bold border-bottom-0 pt-3">Add New Question</div>
+                                <div class="card-body">
+                                    <form id="addQuestionForm" onsubmit="handleCreateQuestion(event)">
+                                        <input type="hidden" name="id" id="questionId">
+                                        <div class="mb-3">
+                                            <label class="form-label small fw-bold text-muted" for="section">Section</label>
+                                            <select name="section" class="form-select" required id="section">
+                                                <option value="A">A: Demographics</option>
+                                                <option value="B">B: Lifestyle</option>
+                                                <option value="C">C: Environment</option>
+                                                <option value="D">D: History</option>
+                                                <option value="E">E: Awareness</option>
+                                                <option value="F">F: Ocular</option>
+                                            </select>
+                                        </div>
+                                        <div class="mb-3">
+                                            <label class="form-label small fw-bold text-muted" for="label">Question Label</label>
+                                            <input type="text" name="label" class="form-control"
+                                                placeholder="e.g. Do you wear sunglasses?" required id="label">
+                                        </div>
+                                        <div class="mb-3">
+                                            <label class="form-label small fw-bold text-muted" for="input_type">Input Type</label>
+                                            <select name="input_type" class="form-select" required id="input_type">
+                                                <option value="text">Text Input</option>
+                                                <option value="number">Number Input</option>
+                                                <option value="boolean">Yes/No Radio</option>
+                                                <option value="textarea">Long Text</option>
+                                            </select>
+                                        </div>
+                                        <div class="mb-3">
+                                            <label class="form-label small fw-bold text-muted" for="order">Order Priority</label>
+                                            <input type="number" name="order" class="form-control" value="0" min="0" id="order">
+                                        </div>
+                                        <div class="d-flex gap-2">
+                                            <button type="button" class="btn btn-outline-secondary flex-grow-1"
+                                                data-action="previewQuestion">Preview</button>
+                                            <button type="submit" id="saveQuestionBtn"
+                                                class="btn btn-primary flex-grow-1">Add Question</button>
+                                        </div>
+                                        <button type="button" id="cancelEditBtn" class="btn btn-light w-100 mt-2"
+                                            style="display:none" data-action="resetQuestionForm">Cancel Edit</button>
+                                        <div id="questionPreviewContainer"
+                                            class="mt-3 p-3 bg-white border rounded shadow-sm" style="display: none">
+                                            <div class="small text-muted fw-bold text-uppercase mb-2"
+                                                style="font-size: 0.7rem">Preview</div>
+                                            <div id="previewContent"></div>
+                                        </div>
+                                    </form>
+                                </div>
+                            </div>
+                        </div>
+                        <!-- Question List -->
+                        <div class="col-md-8">
+                            <div id="questionsListContainer"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 4. ENTRY FORM STATE (Preserved) -->
+                <div id="formsEntryState" style="display: none;">
+                    <div class="d-flex align-items-center mb-5">
+                        <button class="btn btn-white border shadow-sm me-4 px-3" data-action="showSection" data-target="forms">
+                            <i class="fa fa-arrow-left"></i>
+                        </button>
+                        <div>
+                            <h3 class="fw-bold mb-1 text-dark" id="formEntryTitle">New Clinical Entry</h3>
+                            <nav aria-label="breadcrumb">
+                                <ol class="breadcrumb">
+                                    <li class="breadcrumb-item">
+                                        <a href="javascript:void(0)" data-action="showSection" data-target="dashboard">Dashboard</a>
+                                    </li>
+                                    <li class="breadcrumb-item">
+                                        <a href="javascript:void(0)" data-action="showSection" data-target="forms">Forms &
+                                            Reports</a>
+                                    </li>
+                                    <li class="breadcrumb-item active">New Form</li>
+                                </ol>
+                            </nav>
+                        </div>
+                    </div>
+                    <div class="card border-0 shadow-sm">
+                        <div class="card-body p-5">
+                            <div class="text-center mb-5">
+                                <div class="d-inline-flex align-items-center justify-content-center bg-soft-blue text-primary rounded-circle mb-4"
+                                    style="width: 72px;
+                                                    height: 72px;
+                                                    font-size: 1.8rem">
+                                    <i class="bi bi-clipboard2-pulse-fill"></i>
+                                </div>
+                                <h4 class="fw-bold text-dark fs-3">Myopia Progression Study Questionnaire</h4>
+                                <p class="text-muted fs-6">School-Going Children (Age 6–18 Years)</p>
+                            </div>
+                            {% include 'form_clinical_entry.html' %}
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 5. SUCCESS STATE (Preserved) -->
+                <div id="formsSuccessState" style="display: none;">
+                    <div class="d-flex align-items-center mb-5">
+                        <button class="btn btn-white border shadow-sm me-4 px-3" data-action="showSection" data-target="forms">
+                            <i class="fa fa-arrow-left"></i>
+                        </button>
+                    </div>
+                    <div class="text-center py-5">
+                        <div class="display-1 text-success mb-3">
+                            <i class="bi bi-check-circle"></i>
+                        </div>
+                        <h2 class="fw-bold mb-2">Submitted Successfully!</h2>
+                        <p class="text-muted fs-5">Data has been securely recorded.</p>
+                        <div class="bg-white border rounded-4 p-4 d-inline-block my-5 shadow-sm">
+                            <div class="row g-3 text-start">
+                                <div class="col-12">
+                                    <small class="text-uppercase text-muted fw-bold">Student ID</small>
+                                    <div class="fs-4 fw-bold text-dark mt-1" id="successFormId">#FM-0000</div>
+                                </div>
+                                <div class="col-12">
+                                    <small class="text-uppercase text-muted fw-bold">Student Name</small>
+                                    <div class="fs-5 text-dark mt-1" id="successFormName">--</div>
+                                </div>
+                                <div class="col-12">
+                                    <small class="text-uppercase text-muted fw-bold">Visit Date</small>
+                                    <div class="fs-5 text-dark mt-1" id="successFormDate">--</div>
+                                </div>
+                            </div>
+                        </div>
+                        <br>
+                        <button class="btn btn-outline-primary px-5 me-2 py-3" data-action="showSection" data-target="forms">
+                            Return
+                            to List
+                        </button>
+                        <button class="btn btn-primary px-5 py-3" data-action="openNewClinicalEntry">
+                            Submit
+                            Another
+                        </button>
+                    </div>
+                </div>
+            </section>
+            <!-- ===================== QUERY BUILDER ===================== -->
+            <section id="query-builder" class="spa-section">
+                <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-5">
+                    <div>
+                        <h2 class="section-title mb-2">Advanced Query Builder</h2>
+                        <nav aria-label="breadcrumb">
+                            <ol class="breadcrumb">
+                                <li class="breadcrumb-item">
+                                    <a href="#" data-action="showSection" data-target="dashboard">Dashboard</a>
+                                </li>
+                                <li class="breadcrumb-item active">Query Builder</li>
+                            </ol>
+                        </nav>
+                    </div>
+                    <button class="btn btn-primary" id="btnRunQuery">
+                        <i class="bi bi-play-fill me-2"></i>Run Query
+                    </button>
+                </div>
+                
+                <div class="row g-4 mb-4">
+                    <div class="col-md-4">
+                        <div class="card border-0 shadow-sm h-100">
+                            <div class="card-header bg-white border-bottom-0 pt-4">
+                                <h6 class="fw-bold m-0"><i class="bi bi-funnel text-primary me-2"></i>Query Parameters</h6>
+                            </div>
+                            <div class="card-body">
+                                <form id="queryBuilderForm">
+                                    <div class="mb-3">
+                                        <label class="form-label small fw-bold">Visit Type</label>
+                                        <select class="form-select" name="visit_type">
+                                            <option value="">Any</option>
+                                            <option value="BASELINE">Baseline</option>
+                                            <option value="FOLLOW_UP">Follow-up</option>
+                                        </select>
+                                    </div>
+                                    <div class="row mb-3">
+                                        <div class="col-6">
+                                            <label class="form-label small fw-bold">Min Age</label>
+                                            <input type="number" class="form-control" name="min_age">
+                                        </div>
+                                        <div class="col-6">
+                                            <label class="form-label small fw-bold">Max Age</label>
+                                            <input type="number" class="form-control" name="max_age">
+                                        </div>
+                                    </div>
+                                    <div class="mb-3">
+                                        <label class="form-label small fw-bold">Gender</label>
+                                        <select class="form-select" name="gender">
+                                            <option value="">Any</option>
+                                            <option value="Male">Male</option>
+                                            <option value="Female">Female</option>
+                                        </select>
+                                    </div>
+                                    <div class="mb-3">
+                                        <label class="form-label small fw-bold">Screen Time Contains</label>
+                                        <input type="text" class="form-control" name="screen_time" placeholder="e.g. > 4 hrs">
+                                    </div>
+                                    <div class="mb-3">
+                                        <label class="form-label small fw-bold">Parental Myopia</label>
+                                        <select class="form-select" name="parental_myopia">
+                                            <option value="">Any</option>
+                                            <option value="Yes">Yes</option>
+                                            <option value="No">No</option>
+                                        </select>
+                                    </div>
+                                    <div class="text-end mt-4">
+                                        <button type="reset" class="btn btn-light btn-sm me-2">Clear</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="col-md-8">
+                        <div class="card border-0 shadow-sm h-100">
+                            <div class="card-header bg-white border-bottom-0 pt-4 d-flex justify-content-between align-items-center">
+                                <h6 class="fw-bold m-0"><i class="bi bi-table text-primary me-2"></i>Results (<span id="queryResultCount">0</span>)</h6>
+                                <button class="btn btn-sm btn-outline-success" id="btnExportQuery" disabled>
+                                    <i class="bi bi-download me-1"></i>Export Results
+                                </button>
+                            </div>
+                            <div class="card-body p-0">
+                                <div class="table-responsive table-scroll" style="max-height: 500px;">
+                                    <table class="table table-modern table-sm align-middle mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Student ID</th>
+                                                <th>Name</th>
+                                                <th>Age</th>
+                                                <th>Gender</th>
+                                                <th>Visit Date</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="queryResultsBody">
+                                            <tr>
+                                                <td colspan="5" class="text-center text-muted py-5">
+                                                    <i class="bi bi-search fs-3 d-block mb-2"></i>
+                                                    Set your parameters and run the query to see results.
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+            <!-- ===================== USERS ===================== -->
+            <section id="users" class="spa-section">
+                <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-2">
+                    <div>
+                        <h2 class="section-title mb-2">User Management</h2>
+                        <nav aria-label="breadcrumb">
+                            <ol class="breadcrumb">
+                                <li class="breadcrumb-item">
+                                    <a href="#" data-action="showSection" data-target="dashboard">Dashboard</a>
+                                </li>
+                                <li class="breadcrumb-item active">Users</li>
+                            </ol>
+                        </nav>
+                    </div>
+                    <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addUserModal">
+                        <i class="bi bi-plus-lg"></i> Add User
+                    </button>
+                </div>
+                <!-- User Statistics -->
+                <div class="row g-4 mb-4">
+                    <div class="col-6 col-md-3">
+                        <div class="card border-0 shadow-sm">
+                            <div class="card-body text-center">
+                                <div class="bg-primary bg-opacity-10 rounded-circle p-3 d-inline-flex mb-3">
+                                    <i class="bi bi-people-fill text-primary fs-4"></i>
+                                </div>
+                                <h4 class="fw-bold text-dark mb-1" id="totalUsersCount">--</h4>
+                                <small class="text-muted">Total Users</small>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="card border-0 shadow-sm">
+                            <div class="card-body text-center">
+                                <div class="bg-success bg-opacity-10 rounded-circle p-3 d-inline-flex mb-3">
+                                    <i class="bi bi-check-circle-fill text-success fs-4"></i>
+                                </div>
+                                <h4 class="fw-bold text-dark mb-1" id="activeUsersCount">--</h4>
+                                <small class="text-muted">Active Users</small>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="card border-0 shadow-sm">
+                            <div class="card-body text-center">
+                                <div class="bg-warning bg-opacity-10 rounded-circle p-3 d-inline-flex mb-3">
+                                    <i class="bi bi-pause-circle-fill text-warning fs-4"></i>
+                                </div>
+                                <h4 class="fw-bold text-dark mb-1" id="inactiveUsersCount">--</h4>
+                                <small class="text-muted">Inactive Users</small>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="card border-0 shadow-sm">
+                            <div class="card-body text-center">
+                                <div class="bg-danger bg-opacity-10 rounded-circle p-3 d-inline-flex mb-3">
+                                    <i class="bi bi-x-circle-fill text-danger fs-4"></i>
+                                </div>
+                                <h4 class="fw-bold text-dark mb-1" id="blockedUsersCount">--</h4>
+                                <small class="text-muted">Blocked Users</small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <!-- User Filters (Standardized) -->
+                <div class="card border-0 shadow-sm mb-4">
+                    <div class="card-body p-4">
+                        <div class="row g-3">
+                            <div class="col-md-4">
+                                <div class="input-group">
+                                    <span class="input-group-text bg-white border-end-0 ps-3"><i
+                                            class="bi bi-search text-muted"></i></span>
+                                    <input type="text" class="form-control border-start-0 ps-1 bg-white shadow-none"
+                                        placeholder="Search users..." id="userSearchInput">
+                                </div>
+                            </div>
+                            <div class="col-md-8 text-end">
+                                <div class="d-inline-flex align-items-center gap-2">
+                                    <label class="form-label small fw-bold mb-0 text-muted me-2" for="userStatusFilter">Status:</label>
+                                    <select class="form-select form-select-sm" id="userStatusFilter"
+                                        style="width: 150px">
+                                        <option value="">All Status</option>
+                                        <option value="active">Active</option>
+                                        <option value="inactive">Inactive</option>
+                                        <option value="pending">Pending</option>
+                                        <option value="rejected">Rejected</option>
+                                        <option value="blocked">Blocked</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <!-- Pending Requests Table -->
+                <div class="card border-0 shadow-sm mb-4" id="pendingRequestsCard" style="display: none">
+                    <div class="card-header bg-warning bg-opacity-10 border-bottom-0 py-3">
+                        <div class="d-flex align-items-center gap-2">
+                            <i class="bi bi-exclamation-circle-fill text-warning"></i>
+                            <h6 class="mb-0 fw-bold text-dark">Pending Signup Requests</h6>
+                        </div>
+                    </div>
+                    <div class="card-body p-0">
+                        <div id="pending-requests-tbody" class="data-list">
+                            <!-- Populated by JS -->
+                        </div>
+                    </div>
+                </div>
+                <!-- Users Table -->
+                <div class="card border-0 shadow-sm">
+                    <div class="card-header bg-white border-bottom-0 py-4">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div class="d-flex align-items-center gap-3">
+                                <h5 class="mb-0 fw-bold text-dark">User Accounts</h5>
+                                <div id="userBulkActions" class="d-none align-items-center gap-2">
+                                    <span class="text-muted small border-end pe-2 me-1" id="userSelectedCount">0
+                                        selected</span>
+                                    <button class="btn btn-sm btn-outline-success" data-action="bulkActivateUsers"
+                                        title="Activate">
+                                        Activate<i class="bi bi-check-circle"></i>
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-secondary" data-action="bulkDeactivateUsers"
+                                        title="Deactivate">
+                                        Deactivate<i class="bi bi-pause-circle"></i>
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-warning" data-action="bulkBlockSelected"
+                                        title="Block">
+                                        Block<i class="bi bi-slash-circle"></i>
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-danger" data-action="bulkForceLogout"
+                                        title="Force Logout">
+                                        Force Logout<i class="bi bi-box-arrow-right"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="card-body p-0">
+                        <div class="table-responsive table-scroll">
+                            <table class="table table-modern table-sm align-middle mb-0" id="usersTable">
+                                <thead>
+                                    <tr>
+                                        <th scope="col" class="ps-4" style="width: 50px;">
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" id="selectAllUsers">
+                                            </div>
+                                        </th>
+                                        <th>User</th>
+                                        <th>Status</th>
+                                        <th>Role</th>
+                                        <th class="d-none d-md-table-cell">Last Login</th>
+                                        <th class="text-end pe-4">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="usersTableBody" class="user-list">
+                                    <!-- Populated by JS -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="card-footer bg-white border-top-0 py-3">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center">
+                            <div class="d-flex align-items-center gap-3">
+                                <small class="text-muted fw-medium" id="userPaginationInfo">Showing 4 users</small>
+                            </div>
+                            <div class="btn-group shadow-sm">
+                                <button class="btn btn-white border px-3" id="userPrevBtn" data-action="prevUserPage">
+                                    <i class="bi bi-chevron-left"></i>
+                                </button>
+                                <button class="btn btn-white border px-3" id="userNextBtn" data-action="nextUserPage">
+                                    <i class="bi bi-chevron-right"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+            <!-- ===================== SETTINGS ===================== -->
+            <!-- <section id="settings" class="spa-section">
+                <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-5">
+                    <div>
+                        <h2 class="section-title mb-2">Settings</h2>
+                        <nav aria-label="breadcrumb">
+                            <ol class="breadcrumb">
+                                <li class="breadcrumb-item">
+                                    <a href="#" data-action="showSection" data-target="dashboard">Dashboard</a>
+                                </li>
+                                <li class="breadcrumb-item active">Settings</li>
+                            </ol>
+                        </nav>
+                    </div>
+                </div>
+                <div class="card border-0 shadow-sm">
+                    <div class="card-body p-4">
+                        <p>Settings content here.</p>
+                    </div>
+                </div>
+            </section> -->
+        </div>
+        <!-- End Content -->
+    </div>
+    <!-- End Wrapper -->
+    <!-- ===================== MODALS & OVERLAYS ===================== -->
+    {% include 'overlay_review.html' %}
+    {% include 'webcam_modal.html' %}
+    <!-- Confirmation Modal -->
+    <div class="modal fade" id="confirmationModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow">
+                <div class="modal-header border-bottom-0">
+                    <h5 class="modal-title fw-bold" id="confirmationModalTitle">Confirm Action</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body py-0 text-muted" id="confirmationModalBody">Are you sure you want to proceed?
+                </div>
+                <div class="modal-footer border-top-0">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-primary" id="confirmationModalConfirmBtn">Confirm</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% include 'modal_student_detail.html' %}
+    <!-- Add Admin Modal -->
+    <div class="modal fade" id="addAdminModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content border-danger">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title fw-bold">
+                        <i class="bi bi-shield-lock me-2"></i>Create New Admin
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-warning small mb-3">
+                        <i class="bi bi-exclamation-triangle me-1"></i>
+                        Admins have <strong>full access</strong> to modify, delete, and export all system data.
+                    </div>
+                    <form id="createAdminForm" onsubmit="handleCreateAdmin(event)">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold" for="username_2">Admin Username</label>
+                                <input type="text" name="username" class="form-control" required id="username_2">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold" for="email_2">Email Address</label>
+                                <input type="email" name="email" class="form-control" required id="email_2">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold" for="password_2">Password</label>
+                                <input type="password" name="password" class="form-control" required
+                                    autocomplete="new-password" id="password_2">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold" for="confirm_password_2">Confirm Password</label>
+                                <input type="password" name="confirm_password" class="form-control" required
+                                    autocomplete="new-password" id="confirm_password_2">
+                            </div>
+                        </div>
+                        <div class="d-flex justify-content-end mt-4">
+                            <button type="button" class="btn btn-light me-2" data-bs-dismiss="modal">Cancel</button>
+                            <button type="submit" class="btn btn-danger">Grant Admin Access</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- Reset Password Modal -->
+    <div class="modal fade" id="resetPasswordModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header bg-warning text-dark">
+                    <h5 class="modal-title fw-bold">
+                        <i class="bi bi-key me-2"></i>Reset User Password
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-warning small mb-3">
+                        <i class="bi bi-exclamation-triangle me-1"></i>
+                        This will force a password reset for <strong id="resetPasswordUsername"></strong>.
+                        The user will need to log in with the new password.
+                    </div>
+                    <form id="resetPasswordForm" onsubmit="handleResetPassword(event)">
+                        <input type="hidden" id="resetPasswordUserId" name="userId">
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold" for="new_password">New Password</label>
+                            <input type="password" name="new_password" class="form-control" required
+                                autocomplete="new-password" id="new_password">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold" for="confirm_password_3">Confirm New Password</label>
+                            <input type="password" name="confirm_password" class="form-control" required
+                                autocomplete="new-password" id="confirm_password_3">
+                        </div>
+                        <div class="d-flex justify-content-end">
+                            <button type="button" class="btn btn-light me-2" data-bs-dismiss="modal">Cancel</button>
+                            <button type="submit" class="btn btn-warning">Reset Password</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- Admin Override Modal -->
+    <div class="modal fade" id="adminOverrideModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title fw-bold">
+                        <i class="bi bi-gear me-2"></i>Admin Overrides
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="adminOverrideForm" onsubmit="handleAdminOverride(event)">
+                        <input type="hidden" id="overrideUserId" name="userId">
+                        <p class="text-muted small mb-3">
+                            Performing actions for user: <strong id="overrideUsername"></strong>
+                        </p>
+                        <div class="mb-3 form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="userActiveToggle">
+                            <label class="form-check-label" for="userActiveToggle">Account Active</label>
+                            <small class="form-text text-muted">Toggle to activate or deactivate the user
+                                account.</small>
+                        </div>
+                        <hr>
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <button type="button" class="btn btn-outline-danger" data-action="forceLogoutUser">
+                                <i class="bi bi-box-arrow-right me-2"></i>Force Logout
+                            </button>
+                            <small class="form-text text-muted ms-3">Invalidates all active sessions for this
+                                user.</small>
+                        </div>
+                        <hr>
+                        <div class="d-flex justify-content-end mt-4">
+                            <button type="button" class="btn btn-light me-2" data-bs-dismiss="modal">Cancel</button>
+                            <button type="submit" class="btn btn-primary">Save Changes</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% include 'modal_followup.html' %}
+    <!-- Add User Modal -->
+    <div class="modal fade" id="addUserModal" tabindex="-1" aria-labelledby="addUserModalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="addUserModalLabel">Add New User</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <form id="addUserForm" onsubmit="handleCreateUser(event)">
+                    <div class="modal-body">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label for="first_name" class="form-label">First Name</label>
+                                <input type="text" class="form-control" id="first_name" name="first_name" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="last_name" class="form-label">Last Name</label>
+                                <input type="text" class="form-control" id="last_name" name="last_name" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="username" class="form-label">Username</label>
+                                <input type="text" class="form-control" id="username" name="username" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="email" class="form-label">Email</label>
+                                <input type="email" class="form-control" id="email" name="email" required>
+                            </div>
+                            <div class="col-md-12">
+                                <label for="role" class="form-label">Role</label>
+                                <select class="form-select" id="role" name="role" required>
+                                    <option value="User">User</option>
+                                    <option value="Admin">Admin</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="password" class="form-label">Password</label>
+                                <div class="input-with-icon">
+                                    <input type="password" class="form-control" id="password" name="password" required
+                                        autocomplete="new-password">
+                                    <i class="bi bi-eye toggle-password" onclick="togglePassword('password', this)"></i>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="confirm_password" class="form-label">Confirm Password</label>
+                                <div class="input-with-icon">
+                                    <input type="password" class="form-control" id="confirm_password"
+                                        name="confirm_password" required autocomplete="new-password">
+                                    <i class="bi bi-eye toggle-password"
+                                        onclick="togglePassword('confirm_password', this)"></i>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-primary">Add User</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    <!-- Edit User Modal -->
+    <div class="modal fade" id="editUserModal" tabindex="-1" aria-labelledby="editUserModalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="editUserModalLabel">Edit User</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <form id="editUserForm">
+                    <div class="modal-body">
+                        <input type="hidden" id="editUserId">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label for="editUserFirstName" class="form-label">First Name</label>
+                                <input type="text" class="form-control" id="editUserFirstName" name="first_name"
+                                    required>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="editUserLastName" class="form-label">Last Name</label>
+                                <input type="text" class="form-control" id="editUserLastName" name="last_name" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="editUserUsername" class="form-label">Username</label>
+                                <input type="text" class="form-control" id="editUserUsername" name="username" readonly>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="editUserEmail" class="form-label">Email</label>
+                                <input type="email" class="form-control" id="editUserEmail" name="email" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="editUserRole" class="form-label">Role</label>
+                                <select class="form-select" id="editUserRole" name="role" required>
+                                    <option value="User">User</option>
+                                    <option value="Admin">Admin</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6 d-flex align-items-end">
+                                <div class="form-check form-switch mb-2">
+                                    <input class="form-check-input" type="checkbox" id="editUserIsActive"
+                                        name="is_active">
+                                    <label class="form-check-label" for="editUserIsActive">Account Active</label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-primary">Save Changes</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    <!-- Edit Student Modal -->
+    <div class="modal fade" id="editStudentModal" tabindex="-1" aria-labelledby="editStudentModalLabel"
+        aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="editStudentModalLabel">Edit Student</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="editStudentId">
+                    <!-- Tabs -->
+                    <ul class="nav nav-tabs mb-3" id="editStudentTabs" role="tablist">
+                        <li class="nav-item">
+                            <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-demo"
+                                type="button">Demographics</button>
+                        </li>
+                        <li class="nav-item">
+                            <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-ocular"
+                                type="button">Ocular</button>
+                        </li>
+                        <li class="nav-item">
+                            <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-life"
+                                type="button">Lifestyle</button>
+                        </li>
+                        <li class="nav-item">
+                            <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-env"
+                                type="button">Environment</button>
+                        </li>
+                    </ul>
+                    <div class="tab-content" id="editStudentTabContent">
+                        <!-- Demographics -->
+                        <div class="tab-pane fade show active" id="tab-demo">
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label class="form-label" for="editName">Name</label>
+                                    <input type="text" class="form-control" id="editName">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label" for="editSchool">School</label>
+                                    <input type="text" class="form-control" id="editSchool">
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label" for="editAge">Age</label>
+                                    <input type="number" class="form-control" id="editAge">
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label" for="editGender">Gender</label>
+                                    <select class="form-select" id="editGender">
+                                        <option value="Male">Male</option>
+                                        <option value="Female">Female</option>
+                                        <option value="Other">Other</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label" for="editStatus">Status</label>
+                                    <select class="form-select" id="editStatus">
+                                        <option value="active">Active</option>
+                                        <option value="inactive">Inactive</option>
+                                        <option value="locked">Locked</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label" for="editHeight">Height (cm)</label>
+                                    <input type="number" class="form-control" id="editHeight" step="any">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label" for="editWeight">Weight (kg)</label>
+                                    <input type="number" class="form-control" id="editWeight" step="any">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label" for="editParentalMyopia">Parental Myopia</label>
+                                    <input type="text" class="form-control" id="editParentalMyopia">
+                                </div>
+                            </div>
+                        </div>
+                        <!-- Ocular -->
+                        <div class="tab-pane fade" id="tab-ocular">
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <div class="card bg-light border-0 h-100">
+                                        <div class="card-body">
+                                            <h6 class="fw-bold text-primary mb-3">Right Eye (RE)</h6>
+                                            <div class="mb-2">
+                                                <label class="small fw-bold" for="edit_ucva_re">UCVA</label>
+                                                <input type="text" class="form-control form-control-sm"
+                                                    id="edit_ucva_re">
+                                            </div>
+                                            <div class="mb-2">
+                                                <label class="small fw-bold" for="edit_sphere_re">Sphere</label>
+                                                <input type="text" class="form-control form-control-sm"
+                                                    id="edit_sphere_re">
+                                            </div>
+                                            <div class="mb-2">
+                                                <label class="small fw-bold" for="edit_al_re">
+                                                    Axial Length
+                                                    (mm)
+                                                </label>
+                                                <input type="text" class="form-control form-control-sm" id="edit_al_re">
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="card bg-light border-0 h-100">
+                                        <div class="card-body">
+                                            <h6 class="fw-bold text-primary mb-3">Left Eye (LE)</h6>
+                                            <div class="mb-2">
+                                                <label class="small fw-bold" for="edit_ucva_le">UCVA</label>
+                                                <input type="text" class="form-control form-control-sm"
+                                                    id="edit_ucva_le">
+                                            </div>
+                                            <div class="mb-2">
+                                                <label class="small fw-bold" for="edit_sphere_le">Sphere</label>
+                                                <input type="text" class="form-control form-control-sm"
+                                                    id="edit_sphere_le">
+                                            </div>
+                                            <div class="mb-2">
+                                                <label class="small fw-bold" for="edit_al_le">
+                                                    Axial Length
+                                                    (mm)
+                                                </label>
+                                                <input type="text" class="form-control form-control-sm" id="edit_al_le">
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <!-- Lifestyle -->
+                        <div class="tab-pane fade" id="tab-life">
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label class="form-label" for="edit_outdoor_time">Outdoor Time</label>
+                                    <input type="time" class="form-control" id="edit_outdoor_time">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label" for="edit_screen_time">Screen Time</label>
+                                    <input type="text" class="form-control" id="edit_screen_time">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label" for="edit_sleep_duration">Sleep Duration</label>
+                                    <input type="text" class="form-control" id="edit_sleep_duration">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label" for="edit_reading_distance">Reading Distance</label>
+                                    <input type="text" class="form-control" id="edit_reading_distance">
+                                </div>
+                            </div>
+                        </div>
+                        <!-- Environment -->
+                        <div class="tab-pane fade" id="tab-env">
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label class="form-label" for="edit_lighting">Lighting</label>
+                                    <input type="text" class="form-control" id="edit_lighting">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label" for="edit_seating">Seating</label>
+                                    <input type="text" class="form-control" id="edit_seating">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label" for="edit_classroom">Classroom Strength</label>
+                                    <input type="text" class="form-control" id="edit_classroom">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-primary" onclick="saveStudentEdits()">Save Changes</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- Import Student Modal -->
+    <div class="modal fade" id="importStudentModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">Import Student Data</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted">
+                        Upload a CSV or Excel file.
+                        <br>
+                        Required column:
+                        <strong>name</strong>.
+                        <br>
+                        Optional: student_id (auto-generated if missing), age, gender, school.
+                    </p>
+                    <form id="importStudentForm" onsubmit="handleImportPreview(event)">
+                        <div class="mb-3">
+                            <label class="form-label fw-bold small" for="importFile">Select File</label>
+                            <input type="file" class="form-control" name="file" id="importFile"
+                                accept=".csv, .xlsx, .xls" required>
+                        </div>
+                        <!-- Preview Container -->
+                        <div id="importPreviewContainer" class="d-none mb-3">
+                            <h6 class="fw-bold text-primary">Data Preview (First 5 Rows)</h6>
+                            <div class="table-responsive border rounded bg-light" style="max-height: 300px">
+                                <table class="table table-modern table-sm align-middle mb-0 small" id="importPreviewTable">
+                                    <thead class="table-light">
+                                    </thead>
+                                    <tbody>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="text-muted small mt-2" id="importTotalRows"></div>
+                        </div>
+                        <div class="d-flex justify-content-end align-items-center mt-4">
+                            <div>
+                                <button type="button" class="btn btn-light me-2" data-bs-dismiss="modal">Cancel</button>
+                                <button type="submit" class="btn btn-info text-white" id="btnPreviewImport">
+                                    Preview
+                                    Data
+                                </button>
+                                        <button type="button" class="btn btn-primary d-none" id="btnCommitImport" data-action="handleImportCommit">Confirm & Import</button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- Delete Student Modal -->
+    <div class="modal fade" id="deleteStudentModal" tabindex="-1" aria-labelledby="deleteStudentModalLabel"
+        aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="deleteStudentModalLabel">Delete Student</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p>
+                        Are you sure you want to delete <strong id="deleteStudentName"></strong>?
+                    </p>
+                    <input type="hidden" id="deleteStudentId">
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-danger" data-action="confirmDeleteStudent">Delete</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- Profile Edit Modal -->
+    <div class="modal fade" id="profileModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content border-0 shadow">
+                <div class="modal-header border-bottom-0 pb-0">
+                    <h5 class="modal-title fw-bold">Edit Profile</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="profileForm">
+                        <div class="mb-3">
+                            <label class="form-label text-muted small fw-bold" for="profileEmail">Email (Read Only)</label>
+                            <input type="email" class="form-control bg-light" id="profileEmail" readonly>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label text-muted small fw-bold" for="profileUsername">Username</label>
+                            <input type="text" class="form-control" id="profileUsername" name="username">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label text-muted small fw-bold" for="profilePassword">New Password (Optional)</label>
+                            <input type="password" class="form-control" id="profilePassword" name="password"
+                                placeholder="Leave blank to keep current" autocomplete="new-password">
+                            <div class="form-text">Min 8 chars</div>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer border-0">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-primary" data-action="submitProfileUpdate">Save Changes</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <form id="logoutForm" method="POST" action="/login/" class="d-none">
+    </form>
+    <!-- Custom JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="/static/js/utils.js?v=20260225-1"></script>
+    <script src="/static/js/centralize.js?v=20260225-1"></script>
+    <script src="/static/js/admin_dash.js?v=20260225-1"></script>
+    <script src="/static/js/face_capture.js?v=2026"></script>
+</body>
+
+</html>

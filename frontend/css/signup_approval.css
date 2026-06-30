@@ -1,0 +1,63 @@
+body {
+    background:
+        radial-gradient(circle at top left, rgba(11, 123, 191, 0.1), transparent 32%),
+        linear-gradient(180deg, #eef5fb 0%, #f7fbff 100%);
+    color: #15354d;
+}
+
+#app {
+    padding: 3rem 1rem 1.5rem;
+}
+
+.card {
+    border: 1px solid #d8e7f3;
+    border-radius: 1rem;
+    background: rgba(255, 255, 255, 0.94);
+    box-shadow: 0 18px 40px rgba(15, 23, 42, 0.08);
+    backdrop-filter: blur(12px);
+}
+
+.btn-primary {
+    background: linear-gradient(135deg, #0b7bbf, #0b6ca7);
+    border-color: #0b6ca7;
+}
+
+.btn-primary:hover,
+.btn-primary:focus {
+    background: linear-gradient(135deg, #0a6ba8, #085986);
+    border-color: #085986;
+}
+
+@media (max-width: 767.98px) {
+    #app {
+        padding-top: 1.5rem;
+    }
+
+    .card {
+        border-radius: 0.9rem;
+    }
+}
+
+body.dark-mode {
+    background:
+        radial-gradient(circle at top left, rgba(66, 166, 231, 0.18), transparent 32%),
+        linear-gradient(180deg, #0d1e2d 0%, #142d42 100%);
+    color: #e8f4ff;
+}
+
+body.dark-mode .card {
+    background: rgba(17, 39, 57, 0.94);
+    border-color: #2b5774;
+    box-shadow: 0 24px 50px rgba(0, 0, 0, 0.34);
+}
+
+body.dark-mode .btn-primary {
+    background: linear-gradient(135deg, #42a6e7, #2793db);
+    border-color: #2793db;
+}
+
+body.dark-mode .btn-primary:hover,
+body.dark-mode .btn-primary:focus {
+    background: linear-gradient(135deg, #2793db, #1f7fbe);
+    border-color: #1f7fbe;
+}

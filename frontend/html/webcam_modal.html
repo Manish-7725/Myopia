@@ -1,0 +1,28 @@
+<div class="modal fade" id="webcamModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header border-bottom-0 pb-0">
+                <h5 class="modal-title fw-bold">Face Recognition</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close" id="closeWebcamBtn"></button>
+            </div>
+            <div class="modal-body text-center">
+                <div class="position-relative d-inline-block rounded-3 overflow-hidden bg-dark w-100" style="min-height: 300px;">
+                    <video id="webcamVideo" class="w-100 h-100" autoplay playsinline style="object-fit: cover;"></video>
+                    <canvas id="webcamCanvas" class="d-none"></canvas>
+                    
+                    <div id="webcamOverlay" class="position-absolute top-0 start-0 w-100 h-100 d-flex flex-column align-items-center justify-content-center bg-dark bg-opacity-75 text-white d-none">
+                        <div class="spinner-border text-light mb-3" role="status"></div>
+                        <h6 id="webcamOverlayText">Processing...</h6>
+                    </div>
+                </div>
+                <p class="text-muted small mt-3 mb-0" id="webcamInstructions">Please position the student's face within the frame and ensure good lighting.</p>
+            </div>
+            <div class="modal-footer border-0 pt-0 justify-content-center">
+                <!-- Automated identify mode - no button needed. Register/Capture modes still available. -->
+                <button type="button" class="btn btn-success btn-medical px-4 py-2 d-none" id="captureRegisterBtn">
+                    <i class="bi bi-camera me-2"></i>Register Face
+                </button>
+            </div>
+        </div>
+    </div>
+</div>

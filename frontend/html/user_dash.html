@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+    <title>User Dashboard • Myopia Study</title>
+    <link rel="icon"
+        href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>👁️</text></svg>">
+
+    <!-- Fonts: Inter for a clean, modern look -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" />
+
+    <!-- Bootstrap 5 CSS -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" />
+
+    <!-- SweetAlert2 CSS -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
+
+    <link rel="stylesheet" href="/static/css/dashboard_sidebar.css?v=20260309-1" />
+    <link rel="stylesheet" href="/static/css/user_dash.css?v=20260225-7" />
+</head>
+
+<body>
+
+    <!-- Sidebar Overlay for Mobile -->
+    <div class="sidebar-overlay"></div>
+
+    <!-- SIDEBAR -->
+    <aside id="sidebar">
+        <button class="btn-close-sidebar"><i class="fa-solid fa-xmark"></i></button>
+        <div class="sidebar-brand">
+            <div
+                class="bg-primary bg-gradient rounded-4 p-2 d-flex align-items-center justify-content-center text-white shadow-sm sidebar-brand-icon">
+                <i class="fa-solid fa-eye fs-5"></i>
+            </div>
+            <span class="fs-5">Myopia Study</span>
+        </div>
+
+        <nav class="flex-column mt-4 px-3">
+            <div class="small fw-bold text-uppercase text-muted mb-3 px-3"
+                style="font-size: 0.75rem; letter-spacing: 0.08em;">Main Menu</div>
+
+            <!-- Dashboard -->
+            <div class="nav-link active" id="nav-dashboard-link" onclick="showSection('dashboard', this)">
+                <i class="bi bi-grid-1x2-fill"></i>
+                <span>Dashboard</span>
+            </div>
+
+            <!-- Students -->
+            <div class="nav-link" id="nav-patients-link" onclick="showSection('patients', this)">
+                <i class="bi bi-people-fill"></i>
+                <span>Registered Students</span>
+            </div>
+
+            <!-- New Entry -->
+            <div class="nav-link" id="nav-forms-link" onclick="showSection('forms', this)">
+                <i class="bi bi-file-earmark-medical-fill"></i>
+                <span>New Survey</span>
+            </div>
+
+            <!-- Follow-Ups -->
+            <div class="nav-link" id="nav-followups-link" onclick="showSection('followups', this)">
+                <i class="bi bi-calendar-check-fill"></i>
+                <span>Follow-Ups</span>
+            </div>
+        </nav>
+
+        <div class="mt-auto border-top border-light p-4">
+            <div class="d-flex align-items-center gap-3 mb-4">
+                <img src="/static/images/default-avatar.png" id="sidebarUserAvatar" class="rounded-circle shadow-sm"
+                    width="40" height="40" alt="User Avatar">
+                <div style="line-height: 1.2;">
+                    <div class="fw-bold text-dark fs-6" id="sidebarUserName">Loading...</div>
+                    <small class="text-muted fw-medium" style="font-size: 0.8rem;" id="sidebarUserRole">...</small>
+                </div>
+            </div>
+            <button class="btn btn-light w-100 text-danger fw-bold justify-content-center" onclick="submitLogout()">
+                <i class="fas fa-sign-out-alt"></i> Logout
+            </button>
+        </div>
+    </aside>
+
+
+    <!-- MAIN WRAPPER -->
+    <div id="content-wrapper">
+
+        <!-- TOP NAVBAR -->
+        <nav class="main-navbar">
+            <div class="d-flex align-items-center navbar-left">
+                <!-- Mobile Toggle -->
+                <button class="btn btn-light d-lg-none d-flex align-items-center justify-content-center me-3 top-control-btn" id="mobileSidebarToggle">
+                    <i class="fa fa-bars fa-lg"></i>
+                </button>
+                <!-- Desktop Toggle -->
+                <button class="btn btn-light d-none d-lg-flex align-items-center justify-content-center me-3 top-control-btn" id="desktopSidebarToggle">
+                    <i class="fa-solid fa-bars fa-lg"></i>
+                </button>
+                <div class="navbar-title-wrap d-none d-sm-flex">
+                    <span class="navbar-title-kicker">Medical Workspace</span>
+                    <h5 class="mb-0 fw-bold text-secondary fs-6"><i class="bi bi-house-door me-2"></i>Research Portal</h5>
+                </div>
+            </div>
+
+            <div class="d-flex align-items-center gap-2 gap-md-3 navbar-right-controls">
+                <button class="btn btn-light rounded-circle p-0 d-flex align-items-center justify-content-center top-control-btn"
+                    id="themeToggleBtn" onclick="toggleTheme()" aria-label="Toggle Theme">
+                    <i class="bi bi-moon-fill"></i>
+                </button>
+                <button class="btn btn-light rounded-circle p-0 d-flex align-items-center justify-content-center top-control-btn"
+                    aria-label="Notifications">
+                    <i class="bi bi-bell"></i>
+                </button>
+                <!-- Profile Dropdown -->
+                <div class="dropdown">
+                    <a href="#" class="d-flex align-items-center text-decoration-none dropdown-toggle text-dark nav-profile-trigger"
+                        id="profileDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+                        <span class="profile-dot"><i class="bi bi-person-circle"></i></span>
+                        <span id="welcomeUser"
+                            class="me-2 small fw-semibold text-muted d-none d-md-inline">Welcome</span>
+                        <i class="bi bi-chevron-down small text-muted"></i>
+                    </a>
+                    <ul class="dropdown-menu dropdown-menu-end border-0 shadow-lg mt-2 p-2 rounded-4 profile-dropdown-menu"
+                        aria-labelledby="profileDropdown">
+                        <li>
+                            <h6 class="dropdown-header">My Account</h6>
+                        </li>
+                        <li><a class="dropdown-item rounded-2 py-2" href="#" onclick="openEditProfile()"><i
+                                    class="bi bi-person me-2"></i>Profile</a></li>
+                        <li>
+                            <hr class="dropdown-divider">
+                        </li>
+                        <li><a class="dropdown-item rounded-2 py-2 text-danger" href="#" onclick="submitLogout()"><i
+                                    class="bi bi-box-arrow-right me-2"></i>Logout</a></li>
+                    </ul>
+                </div>
+            </div>
+        </nav>
+
+
+        <!-- CONTENT AREA -->
+        <div id="content">
+
+            <!-- ===================== DASHBOARD ===================== -->
+            <section id="dashboard" class="spa-section active">
+                <div class="clinical-hero card border-0 shadow-sm mb-4">
+                    <div class="card-body p-4 p-lg-5">
+                        <div class="d-flex flex-column flex-xl-row justify-content-between align-items-xl-center gap-4">
+                            <div>
+                                <span class="hero-kicker"><i class="bi bi-heart-pulse-fill me-2"></i>Myopia Care Command
+                                    Center</span>
+                                <h2 class="section-title mt-2 mb-2">Dashboard Overview</h2>
+                                <p class="text-muted m-0 fs-6">Track patient activity, follow-up load, and today's clinical
+                                    throughput in one place.</p>
+                                <div class="hero-chips mt-3">
+                                    <span class="hero-chip"><i class="bi bi-shield-check me-2"></i>Secure records</span>
+                                    <span class="hero-chip"><i class="bi bi-clipboard2-pulse me-2"></i>Clinical workflow</span>
+                                    <span class="hero-chip"><i class="bi bi-activity me-2"></i>Live dashboard</span>
+                                </div>
+                            </div>
+                            <div class="d-flex gap-3 flex-wrap justify-content-xl-end">
+                                <button class="btn btn-outline-info btn-medical" data-bs-toggle="modal" data-bs-target="#webcamModal" data-mode="identify">
+                                    <i class="bi bi-person-bounding-box"></i>
+                                    <span>Identify Student</span>
+                                </button>
+                                <button class="btn btn-outline-primary btn-medical" onclick="openNewFollowup()">
+                                    <i class="bi bi-calendar-plus"></i>
+                                    <span>New Follow-Up</span>
+                                </button>
+                                <button class="btn btn-primary btn-medical" onclick="openNewClinicalEntry()">
+                                    <i class="bi bi-plus-lg"></i>
+                                    <span>New Clinical Entry</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Metrics Grid -->
+                <div class="row g-4 mb-5">
+                    <!-- Total Students -->
+                    <div class="col-md-6 col-lg-3 metric-card-wrapper">
+                        <div class="card h-100 border-0 shadow-sm stat-card">
+                            <div class="card-body metric-card">
+                                <div class="metric-icon bg-soft-blue">
+                                    <i class="bi bi-people-fill"></i>
+                                </div>
+                                <div class="metric-copy">
+                                    <span class="metric-label">Total Students</span>
+                                    <h3 class="fw-bold mb-0 text-dark" id="totalStudents"></h3>
+                                    <small class="text-muted metric-hint">Registered cohort under care</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Follow-ups Due -->
+                    <div class="col-md-6 col-lg-3 metric-card-wrapper">
+                        <div class="card h-100 border-0 shadow-sm stat-card">
+                            <div class="card-body metric-card">
+                                <div class="metric-icon bg-soft-orange">
+                                    <i class="bi bi-exclamation-diamond-fill"></i>
+                                </div>
+                                <div class="metric-copy">
+                                    <span class="metric-label">Attention Needed</span>
+                                    <h3 class="fw-bold mb-0 text-dark" id="followupsDue">--</h3>
+                                    <small class="text-muted metric-hint">Overdue follow-ups</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Total Follow-ups -->
+                    <div class="col-md-6 col-lg-3 metric-card-wrapper">
+                        <div class="card h-100 border-0 shadow-sm stat-card">
+                            <div class="card-body metric-card">
+                                <div class="metric-icon bg-soft-purple">
+                                    <i class="bi bi-calendar2-check-fill"></i>
+                                </div>
+                                <div class="metric-copy">
+                                    <span class="metric-label">Total Follow-ups</span>
+                                    <h3 class="fw-bold mb-0 text-dark" id="totalFollowups"></h3>
+                                    <small class="text-muted metric-hint">Across all student records</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Today's Entries -->
+                    <div class="col-md-6 col-lg-3 metric-card-wrapper">
+                        <div class="card h-100 border-0 shadow-sm stat-card">
+                            <div class="card-body metric-card">
+                                <div class="metric-icon bg-soft-green">
+                                    <i class="bi bi-file-earmark-plus-fill"></i>
+                                </div>
+                                <div class="metric-copy">
+                                    <span class="metric-label">Entries Today</span>
+                                    <h3 class="fw-bold mb-0 text-dark" id="todayEntries">--</h3>
+                                    <small class="text-muted metric-hint">Forms submitted today</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Recent Activity -->
+                <div class="card border-0 shadow-sm activity-panel">
+                    <div class="card-header d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2">
+                        <div>
+                            <h4 class="fw-bold text-dark m-0">Recent Activity</h4>
+                            <small class="text-muted">Latest clinical submissions and follow-up actions</small>
+                        </div>
+                        <div class="activity-tools">
+                            <div class="input-group input-group-sm activity-search">
+                                <span class="input-group-text"><i class="bi bi-search"></i></span>
+                                <input type="text" class="form-control" id="recentSearchInput" placeholder="Search student">
+                            </div>
+                            <span class="activity-tag"><i class="bi bi-clock-history me-2"></i>Live feed</span>
+                        </div>
+                    </div>
+                    <div class="table-responsive table-scroll card-body p-0">
+                        <table class="table table-modern table-sm">
+                            <thead>
+                                <tr>
+                                    <th class="ps-4">Student Name</th>
+                                    <th>Activity</th>
+                                    <th>Date</th>
+                                    <th class="text-end pe-4">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="recentActivityList">
+                                <!-- JS Populated -->
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="d-flex flex-wrap justify-content-between align-items-center p-4 pt-3">
+                        <small class="text-muted fw-medium" id="recentPaginationInfo"></small>
+                        <div class="btn-group shadow-sm">
+                            <button class="btn btn-white border px-3" id="recentPrevBtn" onclick="prevRecentPage()"><i
+                                    class="bi bi-chevron-left"></i></button>
+                            <button class="btn btn-white border px-3" id="recentNextBtn" onclick="nextRecentPage()"><i
+                                    class="bi bi-chevron-right"></i></button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ===================== STUDENTS ===================== -->
+            <section id="patients" class="spa-section section-shell">
+                <div class="section-head d-flex flex-column flex-md-row align-items-start align-items-md-center justify-content-between mb-4 gap-3">
+                    <div>
+                        <span class="section-eyebrow">Patient Registry</span>
+                        <h2 class="section-title mb-2">Student Management</h2>
+                        <nav aria-label="breadcrumb">
+                            <ol class="breadcrumb">
+                                <li class="breadcrumb-item"><a href="#"
+                                        onclick="showSection('dashboard', document.getElementById('nav-dashboard-link'))">Dashboard</a>
+                                </li>
+                                <li class="breadcrumb-item active">Students</li>
+                            </ol>
+                        </nav>
+                    </div>
+                </div>
+
+                <div class="section-surface">
+                    <div class="card filter-panel border-0 shadow-sm mb-4">
+                        <div class="card-body p-4">
+                            <div class="row g-3 align-items-center">
+                                <div class="col-md-5">
+                                    <div class="input-group">
+                                        <span class="input-group-text bg-white border-end-0 ps-3"><i
+                                                class="bi bi-search text-muted"></i></span>
+                                        <input type="text" id="patientSearchInput"
+                                            class="form-control border-start-0 ps-1 bg-white shadow-none"
+                                            placeholder="Search students by name or ID">
+                                    </div>
+                                </div>
+                                <div class="col-md-7 text-md-end">
+                                    <div class="dropdown d-inline-block">
+                                        <button class="btn btn-white border shadow-sm dropdown-toggle" type="button"
+                                            data-bs-toggle="dropdown">
+                                            <i class="bi bi-funnel me-2"></i>Advanced Filters
+                                        </button>
+                                        <div class="dropdown-menu p-3 shadow-lg border-0 rounded-4"
+                                            style="min-width: 300px;">
+                                            <div class="mb-3">
+                                                <label class="small fw-bold mb-2" for="schoolFilter">School</label>
+                                                <input type="text" id="schoolFilter" class="form-control">
+                                            </div>
+                                            <div class="mb-3">
+                                                <label class="small fw-bold mb-2" for="genderFilter">Gender</label>
+                                                <select id="genderFilter" class="form-select">
+                                                    <option value="">All</option>
+                                                    <option value="Male">Male</option>
+                                                    <option value="Female">Female</option>
+                                                </select>
+                                            </div>
+                                            <div class="d-grid gap-2">
+                                                <button class="btn btn-primary" onclick="applyPatientFilters()">Apply
+                                                    Filters</button>
+                                                <button class="btn btn-light"
+                                                    onclick="clearPatientFilters()">Reset</button>
+                                            </div>
+                                            <!-- Hidden date inputs for JS compat -->
+                                            <input type="hidden" id="dateFromFilter">
+                                            <input type="hidden" id="dateToFilter">
+                                            <input type="hidden" id="dateFilter">
+                                            <input type="hidden" id="ageFilter">
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card data-panel border-0 shadow-sm">
+                        <div class="table-responsive table-scroll">
+                            <table class="table table-modern table-sm" id="patientsTable">
+                                <thead>
+                                    <tr>
+                                        <th class="ps-4">Student</th>
+                                        <th>School</th>
+                                        <th>Age</th>
+                                        <th>Gender</th>
+                                        <th>Status</th>
+                                        <th>Last Visit</th>
+                                        <th class="text-end pe-4">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <!-- Populated by JS -->
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="panel-footer d-flex flex-wrap justify-content-between align-items-center p-4 pt-3">
+                            <small class="text-muted fw-medium" id="patientPaginationInfo">Showing 0 entries</small>
+                            <div class="btn-group shadow-sm">
+                                <button class="btn btn-white border px-3" id="patientPrevBtn" onclick="prevPatientPage()"><i
+                                        class="bi bi-chevron-left"></i></button>
+                                <button class="btn btn-white border px-3" id="patientNextBtn" onclick="nextPatientPage()"><i
+                                        class="bi bi-chevron-right"></i></button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ===================== FORMS (NEW ENTRY) ===================== -->
+            <section id="forms" class="spa-section section-shell">
+
+                <!-- List View State -->
+                <div id="formsListState">
+                    <div class="section-head d-flex align-items-center mb-4">
+                        <button class="btn btn-white border shadow-sm me-4 px-3"
+                            onclick="showSection('dashboard', document.getElementById('nav-dashboard-link'))">
+                            <i class="fa fa-arrow-left"></i>
+                        </button>
+                        <div
+                            class="d-flex flex-column flex-md-row align-items-start align-items-md-center justify-content-between w-100 gap-3">
+                            <div>
+                                <span class="section-eyebrow">Clinical Forms</span>
+                                <h2 class="section-title mb-2">Clinical Entries</h2>
+                                <nav aria-label="breadcrumb">
+                                    <ol class="breadcrumb">
+                                        <li class="breadcrumb-item"><a href="javascript:void(0)"
+                                                onclick="showSection('dashboard', document.getElementById('nav-dashboard-link'))">Dashboard</a>
+                                        </li>
+                                        <li class="breadcrumb-item active">Entries</li>
+                                    </ol>
+                                </nav>
+                            </div>
+                            <button class="btn btn-primary btn-medical shadow-sm" onclick="switchFormState('entry')">
+                                <i class="fas fa-plus me-2"></i>New Entry
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="section-surface">
+                        <div class="card filter-panel border-0 shadow-sm mb-4">
+                            <div class="card-body p-4">
+                                <div class="row">
+                                    <div class="col-md-4">
+                                        <div class="input-group">
+                                            <span class="input-group-text bg-white border-end-0 ps-3"><i
+                                                    class="bi bi-search text-muted"></i></span>
+                                            <input type="text" id="searchInput"
+                                                class="form-control border-start-0 bg-white shadow-none"
+                                                placeholder="Search entries...">
+                                        </div>
+                                    </div>
+                                    <!-- Hidden filters for compatibility -->
+                                    <input type="hidden" id="statusFilter">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="card data-panel border-0 shadow-sm">
+                            <div class="table-responsive table-scroll">
+                                <table class="table table-modern table-sm" id="formsTable">
+                                    <thead>
+                                        <tr>
+                                            <th class="ps-4">ID</th>
+                                            <th>Date Submitted</th>
+                                            <th>Student Name</th>
+                                            <th>School</th>
+                                            <th>Status</th>
+                                            <th class="text-end pe-4">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <!-- Populated by JS -->
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <div class="panel-footer d-flex flex-wrap justify-content-between align-items-center p-4 pt-3">
+                                <small class="text-muted fw-medium" id="paginationInfo"></small>
+                                <div class="btn-group shadow-sm">
+                                    <button class="btn btn-white border px-3" id="prevBtn"
+                                        onclick="prevPage()">Prev</button>
+                                    <button class="btn btn-white border px-3" id="nextBtn"
+                                        onclick="nextPage()">Next</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                                <!-- Entry Form State -->
+                <div id="formsEntryState" style="display: none;" class="entry-stage">
+                    <div class="section-head d-flex align-items-center mb-4">
+                        <button class="btn btn-white border shadow-sm me-4 px-3" onclick="switchFormState('list')">
+                            <i class="fa fa-arrow-left"></i>
+                        </button>
+                        <div>
+                            <span class="section-eyebrow">Clinical Intake</span>
+                            <h3 class="fw-bold mb-1 text-dark" id="formEntryTitle">New Clinical Entry</h3>
+                            <nav aria-label="breadcrumb">
+                                <ol class="breadcrumb">
+                                    <li class="breadcrumb-item"><a href="javascript:void(0)"
+                                            onclick="showSection('dashboard', document.getElementById('nav-dashboard-link'))">Dashboard</a>
+                                    </li>
+                                    <li class="breadcrumb-item"><a href="javascript:void(0)"
+                                            onclick="switchFormState('list')">Entries</a></li>
+                                    <li class="breadcrumb-item active">New Form</li>
+                                </ol>
+                            </nav>
+                        </div>
+                    </div>
+
+                    <div class="card border-0 shadow-sm entry-form-card">
+                        <div class="card-body p-4 p-lg-5">
+                            <div class="entry-intro text-center mb-4">
+                                <div class="entry-icon d-inline-flex align-items-center justify-content-center bg-soft-blue text-primary rounded-circle mb-3">
+                                    <i class="bi bi-clipboard2-pulse-fill"></i>
+                                </div>
+                                <h4 class="fw-bold text-dark fs-4 mb-2">Myopia Progression Study Questionnaire</h4>
+                                <p class="text-muted fs-6 mb-0">School-going children (Age 6-18 years)</p>
+                            </div>
+
+                            <div class="entry-form-surface">
+                                {% include 'form_clinical_entry.html' %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Success State -->
+                <div id="formsSuccessState" style="display: none;" class="entry-success-state">
+                    <div class="section-head d-flex align-items-center mb-4">
+                        <button class="btn btn-white border shadow-sm me-4 px-3" onclick="switchFormState('list')">
+                            <i class="fa fa-arrow-left"></i>
+                        </button>
+                        <div>
+                            <span class="section-eyebrow">Submission Complete</span>
+                            <h3 class="fw-bold mb-1 text-dark">Entry Saved Successfully</h3>
+                        </div>
+                    </div>
+                    <div class="card border-0 shadow-sm success-card">
+                        <div class="card-body text-center p-4 p-lg-5">
+                            <div class="success-badge mb-3"><i class="bi bi-check-circle-fill"></i></div>
+                            <h2 class="fw-bold mb-2">Submitted Successfully</h2>
+                            <p class="text-muted fs-6 mb-4">Clinical data has been securely recorded and attached to the patient timeline.</p>
+                            <div class="success-summary bg-white border rounded-4 p-4 mx-auto my-2 shadow-sm text-start">
+                                <div class="mb-3 border-bottom pb-2">
+                                    <small class="text-uppercase text-muted fw-bold d-block">Student ID</small>
+                                    <span class="fs-2 fw-bold text-dark" id="successFormId">--</span>
+                                </div>
+                                <div class="row g-3">
+                                    <div class="col-12">
+                                        <small class="text-muted d-block">Student Name</small>
+                                        <span class="fw-medium text-dark" id="successFormName">--</span>
+                                    </div>
+                                    <div class="col-6">
+                                        <small class="text-muted d-block">Visit Date</small>
+                                        <span class="fw-medium text-dark" id="successFormDate">--</span>
+                                    </div>
+                                    <div class="col-6">
+                                        <small class="text-muted d-block">School</small>
+                                        <span class="fw-medium text-dark" id="successFormSchool">--</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="d-flex flex-column flex-md-row gap-2 justify-content-center mt-4">
+                                <button class="btn btn-outline-primary px-4 py-2" onclick="switchFormState('list')">Return to List</button>
+                                <button class="btn btn-primary px-4 py-2" onclick="switchFormState('entry')">Submit Another</button>
+                            </div>
+                </div>
+            </div>
+        </div>
+        </section>
+        <!-- ===================== FOLLOW-UPS ===================== -->
+        <section id="followups" class="spa-section section-shell">
+            <div class="section-head d-flex flex-column flex-md-row align-items-start align-items-md-center justify-content-between mb-4 gap-3">
+                    <div>
+                        <span class="section-eyebrow">Follow-up Queue</span>
+                        <h2 class="section-title mb-2">Follow-Up Management</h2>
+                        <nav aria-label="breadcrumb">
+                            <ol class="breadcrumb">
+                                <li class="breadcrumb-item"><a href="#"
+                                        onclick="showSection('dashboard', document.getElementById('nav-dashboard-link'))">Dashboard</a>
+                                </li>
+                                <li class="breadcrumb-item active">Follow-Ups</li>
+                            </ol>
+                        </nav>
+                    </div>
+                    <button class="btn btn-primary btn-medical shadow-sm" onclick="openNewFollowup()">
+                        <i class="bi bi-plus-lg me-2"></i>New Follow-Up
+                    </button>
+                </div>
+
+                <div class="section-surface">
+                    <div class="card filter-panel border-0 shadow-sm mb-4">
+                        <div class="card-body p-4">
+                            <div class="row g-3 align-items-center">
+                                <div class="col-md-5">
+                                    <div class="input-group">
+                                        <span class="input-group-text bg-white border-end-0 ps-3"><i
+                                                class="bi bi-search text-muted"></i></span>
+                                        <input type="text" id="followupSearchInput"
+                                            class="form-control border-start-0 bg-white shadow-none"
+                                            placeholder="Search student...">
+                                    </div>
+                                </div>
+                                <div class="col-md-7 text-md-end">
+                                    <!-- Hidden inputs for JS compat -->
+                                    <input type="hidden" id="followupDateFromFilter">
+                                    <input type="hidden" id="followupDateToFilter">
+                                    <input type="hidden" id="followupDateFilter">
+                                    <input type="hidden" id="followupStatusFilter">
+                                    <input type="hidden" id="followupSchoolFilter">
+                                    <button class="btn btn-white border shadow-sm" onclick="applyFollowupFilters()"><i
+                                            class="bi bi-arrow-clockwise me-2"></i> Refresh</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="card data-panel border-0 shadow-sm">
+                        <div class="table-responsive table-scroll">
+                            <table class="table table-modern table-sm" id="followupsTable">
+                                <thead>
+                                    <tr>
+                                        <th class="ps-4">ID</th>
+                                        <th>Student Name</th>
+                                        <th>School</th>
+                                        <th>Last Visit</th>
+                                        <th>Status</th>
+                                        <th class="text-end pe-4">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <!-- JS Populated -->
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="panel-footer d-flex flex-wrap justify-content-between align-items-center p-4 pt-3">
+                            <small class="text-muted fw-medium" id="followupPaginationInfo"></small>
+                            <div class="btn-group shadow-sm">
+                                <button class="btn btn-white border px-3" id="followupPrevBtn"
+                                    onclick="prevFollowupPage()">Prev</button>
+                                <button class="btn btn-white border px-3" id="followupNextBtn"
+                                    onclick="nextFollowupPage()">Next</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+        </div> <!-- End Content -->
+    </div> <!-- End Wrapper -->
+
+    <!-- ===================== MODALS & OVERLAYS ===================== -->
+
+    {% include 'overlay_review.html' %}
+    {% include 'webcam_modal.html' %}
+
+    {% include 'modal_followup.html' %}
+
+    {% include 'modal_student_detail.html' %}
+
+    <!-- Profile Edit Modal -->
+    <div class="modal fade" id="profileModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-md">
+            <div class="modal-content border-0 shadow profile-modal-content">
+                <div class="modal-header border-bottom-0 pb-0 profile-modal-header">
+                    <div>
+                        <span class="section-eyebrow">Account Settings</span>
+                        <h5 class="modal-title fw-bold mb-0">Edit Profile</h5>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body profile-modal-body">
+                    <form id="profileForm">
+                        <div class="mb-3 profile-field">
+                            <label class="form-label text-muted small fw-bold" for="profileEmail">Email (Read Only)</label>
+                            <input type="email" class="form-control bg-light" id="profileEmail" readonly>
+                        </div>
+                        <div class="mb-3 profile-field">
+                            <label class="form-label text-muted small fw-bold" for="profileUsername">Username</label>
+                            <input type="text" class="form-control" id="profileUsername" name="username">
+                        </div>
+                        <div class="mb-3 profile-field">
+                            <label class="form-label text-muted small fw-bold" for="profilePassword">New Password (Optional)</label>
+                            <div class="input-with-icon">
+                                <input type="password" class="form-control" id="profilePassword" name="password"
+                                    placeholder="Leave blank to keep current" autocomplete="new-password">
+                                <i class="bi bi-eye toggle-password"
+                                    onclick="togglePassword('profilePassword', this)"></i>
+                            </div>
+                            <div class="form-text">Min 8 chars</div>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer border-0 profile-modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-primary btn-medical" onclick="submitProfileUpdate()">Save Changes</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="/static/js/utils.js?v=20260225-1"></script>
+    <script src="/static/js/centralize.js?v=20260225-1"></script>
+    <script src="/static/js/user_dash.js?v=20260303-1"></script>
+    <script src="/static/js/face_capture.js?v=2026"></script>
+</body>
+
+</html>

@@ -1,0 +1,550 @@
+.clinical-form {
+    --form-accent: #1f6aa5;
+    --form-accent-soft: #f2f7fb;
+    --form-accent-strong: #184f7c;
+    --form-ink: #17293a;
+    --form-muted: #627285;
+    --form-border: #d6e0ea;
+    --form-card: #ffffff;
+    --form-bg: #f4f7fa;
+    --form-shadow: 0 10px 26px rgba(15, 23, 42, 0.06);
+    --form-bg-outer: #ffffff;
+    --form-section-marker-bg: #ffffff;
+    --form-section-marker-border: #cad8e4;
+    --form-input-bg: #fff;
+    background: var(--form-bg-outer);
+    border: 1px solid var(--form-border);
+    border-radius: 18px;
+    padding: 30px;
+    box-shadow: var(--form-shadow);
+    color: var(--form-ink);
+}
+
+:root[data-theme="dark"] .clinical-form,
+body.dark-mode .clinical-form {
+    --form-accent: #42a6e7;
+    --form-accent-soft: #16354d;
+    --form-accent-strong: #6eb3e4;
+    --form-ink: #e9f4ff;
+    --form-muted: #9cb6ca;
+    --form-border: #2b5774;
+    --form-card: #112739;
+    --form-bg: #0b1d2c;
+    --form-shadow: 0 10px 26px rgba(0, 0, 0, 0.2);
+    --form-bg-outer: #1e293b;
+    --form-section-marker-bg: #132d42;
+    --form-section-marker-border: #2b5774;
+    --form-input-bg: #334155;
+}
+
+
+.form-hero {
+    background: var(--form-bg);
+    border: 1px solid var(--form-border);
+    color: var(--form-ink);
+    border-radius: 14px;
+    padding: 18px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+}
+
+.form-hero .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    background: var(--form-bg-outer);
+    color: var(--form-accent-strong);
+    border: 1px solid var(--form-border);
+    border-radius: 999px;
+    padding: 7px 12px;
+    font-weight: 400;
+    font-size: 0.85rem;
+}
+
+.form-hero .status-badge {
+    background: var(--form-accent-soft);
+    color: var(--form-muted);
+    border-color: var(--form-border);
+}
+
+.form-hero h3 {
+    margin: 0;
+    font-weight: 400;
+    letter-spacing: -0.01em;
+}
+
+.section-note {
+    margin: 0;
+    color: var(--form-muted);
+    font-size: 0.92rem;
+    font-weight: 400;
+    line-height: 1.5;
+    max-width: 46rem;
+}
+
+.form-progress-shell {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 1rem;
+    padding: 1rem 1.1rem;
+    border: 1px solid var(--form-border);
+    border-radius: 14px;
+    background: linear-gradient(180deg, var(--form-bg) 0%, var(--form-bg-outer) 100%);
+}
+
+.form-progress-kicker {
+    display: inline-block;
+    margin-bottom: 0.35rem;
+    font-size: 0.74rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--form-accent-strong);
+}
+
+.form-progress-title {
+    margin: 0;
+    font-size: 1.15rem;
+    color: var(--form-ink);
+}
+
+.form-progress-description {
+    margin: 0.35rem 0 0;
+    color: var(--form-muted);
+    max-width: 44rem;
+    font-size: 0.92rem;
+    line-height: 1.55;
+}
+
+.form-progress-meta {
+    white-space: nowrap;
+    border: 1px solid var(--form-border);
+    border-radius: 999px;
+    padding: 0.5rem 0.85rem;
+    background: var(--form-bg-outer);
+    color: var(--form-accent-strong);
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.clinical-step-tabs {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0.7rem;
+}
+
+.clinical-step-tab {
+    border: 1px solid var(--form-border);
+    background: var(--form-bg-outer);
+    color: var(--form-muted);
+    border-radius: 12px;
+    padding: 0.8rem 0.7rem;
+    font-size: 0.88rem;
+    font-weight: 600;
+    text-align: center;
+    transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.clinical-step-tab:hover {
+    border-color: #b7c9da;
+    color: var(--form-ink);
+    transform: translateY(-1px);
+}
+
+.clinical-step-tab.active {
+    background: var(--form-accent);
+    border-color: var(--form-accent);
+    color: #ffffff;
+    box-shadow: 0 12px 28px rgba(31, 106, 165, 0.18);
+}
+
+.clinical-step-tab.completed {
+    background: var(--form-accent-soft);
+    color: var(--form-accent-strong);
+    border-color: #b6d0e3;
+}
+
+.clinical-form .accordion-item {
+    border: 1px solid var(--form-border);
+    border-radius: 14px;
+    margin-bottom: 1rem;
+    overflow: hidden;
+    background: var(--form-card);
+    box-shadow: none;
+}
+
+.clinical-form .accordion-item.clinical-step-panel {
+    display: none;
+}
+
+.clinical-form .accordion-item.clinical-step-panel.active {
+    display: block;
+}
+
+.clinical-form .accordion-button {
+    background-color: var(--form-accent-soft);
+    border-bottom: 1px solid var(--form-border);
+    font-weight: 400;
+    color: var(--form-ink);
+    padding: 1rem 1.2rem;
+    box-shadow: none !important;
+    font-size: 1rem;
+    cursor: default;
+}
+
+.clinical-form .accordion-button > .d-flex {
+    gap: 14px;
+}
+
+.section-marker {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: var(--form-section-marker-bg);
+    border: 1px solid var(--form-section-marker-border);
+    color: var(--form-accent-strong);
+    display: grid;
+    place-items: center;
+    font-weight: 500;
+    flex-shrink: 0;
+    font-size: 0.85rem;
+}
+
+.section-heading {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.section-kicker {
+    font-size: 0.72rem;
+    line-height: 1;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--form-muted);
+    font-weight: 400;
+}
+
+.section-heading span {
+    font-weight: 400;
+    color: var(--form-ink);
+}
+
+.clinical-form .accordion-button small {
+    display: block;
+    color: var(--form-muted);
+    font-weight: 400;
+    margin-top: 2px;
+}
+
+.clinical-form .accordion-button::after {
+    display: none;
+}
+
+.clinical-form .accordion-button[aria-expanded] {
+    pointer-events: none;
+}
+
+.clinical-form .accordion-collapse {
+    display: block !important;
+}
+
+.clinical-form .accordion-body {
+    background: var(--form-card);
+    padding: 1.25rem !important;
+}
+
+.form-section-grid {
+    display: grid;
+    gap: 18px 24px;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+}
+
+.clinical-form .accordion-body .row.g-4 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 20px 24px;
+    margin: 0;
+}
+
+.clinical-form .accordion-body .row.g-4 > [class^="col-"],
+.clinical-form .accordion-body .row.g-4 > [class*=" col-"] {
+    width: 100%;
+    padding: 0;
+}
+
+.input-card {
+    border: none;
+    border-radius: 0;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.input-card label {
+    font-weight: 400;
+    font-size: 0.92rem;
+    color: var(--form-ink);
+    margin-bottom: 0.4rem;
+}
+
+.input-card .hint {
+    color: var(--form-muted);
+    font-size: 0.82rem;
+    margin-top: 0.45rem;
+}
+
+.choice-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-top: 0.35rem;
+    align-items: center;
+}
+
+.choice-row .form-check {
+    padding: 0;
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    transition: none;
+}
+
+.choice-chip {
+    border: none;
+    background: transparent;
+    color: var(--form-ink);
+    padding: 0;
+    border-radius: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    cursor: pointer;
+    transition: none;
+    font-weight: 400;
+}
+
+.choice-chip input {
+    margin: 0;
+}
+
+.clinical-form .form-check-input:checked + .form-check-label,
+.clinical-form .choice-chip input:checked + span {
+    color: var(--form-accent-strong);
+    font-weight: 400;
+}
+
+.clinical-form .input-group-text {
+    background: var(--form-bg);
+    border-color: var(--form-border);
+    font-weight: 400;
+    color: #506276;
+}
+
+.clinical-form .form-control,
+.clinical-form .form-select {
+    border-color: var(--form-border);
+    border-radius: 10px;
+    padding: 0.7rem 0.8rem;
+    background: var(--form-input-bg);
+    font-weight: 400;
+    color: var(--form-ink);
+}
+
+.clinical-form .form-control::placeholder {
+    color: #97a4b3;
+    font-weight: 400;
+}
+
+.clinical-form .accordion-body .row.g-4 > div {
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+    box-shadow: none;
+}
+
+.clinical-form .form-label {
+    font-weight: 400;
+    color: var(--form-ink);
+    margin-bottom: 0.45rem;
+    font-size: 0.92rem;
+}
+
+.choice-row .form-check-input {
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    accent-color: var(--form-accent);
+}
+
+.choice-row .form-check-label {
+    font-weight: 400;
+    color: var(--form-ink);
+    line-height: 1.3;
+}
+
+.clinical-form .input-group .form-control {
+    font-weight: 400;
+}
+
+.clinical-form .form-control:focus,
+.clinical-form .form-select:focus {
+    border-color: var(--form-accent);
+    box-shadow: 0 0 0 0.18rem rgba(31, 106, 165, 0.12);
+}
+
+.clinical-form .form-check.form-switch .form-check-label {
+    font-weight: 400;
+    color: var(--form-muted);
+}
+
+.clinical-form .form-check.form-switch .form-check-input {
+    width: 2.2rem;
+    height: 1.2rem;
+}
+
+.clinical-form #formSubmitBtnContainer {
+    border-top: 1px solid #dfe7f0;
+    margin-top: 24px;
+    padding-top: 18px;
+}
+
+.clinical-step-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.clinical-step-actions-main {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.75rem;
+}
+
+.clinical-step-helper {
+    margin-top: 0.9rem;
+    color: var(--form-muted);
+    font-size: 0.88rem;
+}
+
+.form-action-btn {
+    border-radius: 10px;
+    padding: 0.68rem 1.2rem;
+    font-weight: 400;
+    border-width: 1px;
+}
+
+.btn-reset {
+    background: var(--form-bg-outer);
+    border-color: var(--form-border);
+    color: var(--form-muted);
+}
+
+.btn-reset:hover,
+.btn-reset:focus {
+    background: #f4f7fb;
+    border-color: #b6c5d5;
+    color: var(--form-ink);
+}
+
+.btn-submit {
+    background: var(--form-accent);
+    border-color: var(--form-accent);
+    color: #ffffff;
+    box-shadow: none;
+}
+
+.btn-submit:hover,
+.btn-submit:focus {
+    background: #195a8d;
+    border-color: #195a8d;
+    color: #ffffff;
+}
+
+.clinical-other-input {
+    width: 100px;
+    display: none;
+}
+
+.clinical-history-details {
+    display: none;
+    width: 100%;
+}
+
+.clinical-auto-save-indicator {
+    height: 1rem;
+    transition: opacity 0.5s ease;
+}
+
+@media (max-width: 768px) {
+    .clinical-form {
+        padding: 18px;
+        padding-bottom: calc(7.5rem + env(safe-area-inset-bottom, 0px));
+    }
+
+    .clinical-form #formSubmitBtnContainer {
+        position: sticky;
+        bottom: 0;
+        margin: 1.25rem -18px -18px;
+        padding: 0.9rem 18px calc(0.9rem + env(safe-area-inset-bottom, 0px));
+        background: rgba(255, 255, 255, 0.96);
+        backdrop-filter: blur(14px);
+        border-top: 1px solid #dfe7f0;
+        box-shadow: 0 -12px 28px rgba(15, 23, 42, 0.08);
+        z-index: 5;
+    }
+
+    .form-progress-shell,
+    .clinical-step-actions {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .clinical-step-actions-main {
+        width: 100%;
+        justify-content: stretch;
+        flex-wrap: wrap;
+    }
+
+    .clinical-step-actions-main .btn {
+        flex: 1 1 100%;
+        justify-content: center;
+    }
+
+    .clinical-step-tabs {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .accordion-button {
+        padding: 1.1rem 1.25rem;
+    }
+
+    .form-hero {
+        padding: 18px;
+    }
+
+    .accordion-button > .d-flex {
+        align-items: flex-start;
+    }
+
+    .accordion-body .row.g-4,
+    .form-section-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+:root[data-theme="dark"] .clinical-form #formSubmitBtnContainer,
+body.dark-mode .clinical-form #formSubmitBtnContainer {
+    background: rgba(17, 39, 57, 0.96);
+    border-top-color: #2b5774;
+    box-shadow: 0 -12px 28px rgba(0, 0, 0, 0.24);
+}

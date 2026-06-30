@@ -1,0 +1,73 @@
+<style>
+    .review-overlay {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: rgba(15, 23, 42, 0.75);
+        display: none;
+        justify-content: center;
+        align-items: center;
+        z-index: 2000;
+        backdrop-filter: blur(8px);
+    }
+
+    .review-overlay.show {
+        display: flex;
+        animation: fadeIn 0.2s ease-out;
+    }
+
+    .review-box {
+        background: #f8fafc;
+        width: 100%;
+        max-width: 700px;
+        max-height: 90vh;
+        border-radius: 20px;
+        display: flex;
+        flex-direction: column;
+        box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+        overflow: hidden;
+    }
+
+    .review-header {
+        background: white;
+        padding: 1.25rem 2rem;
+        border-bottom: 1px solid #e2e8f0;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-shrink: 0;
+    }
+
+    .review-body {
+        padding: 2rem;
+        overflow-y: auto;
+        flex-grow: 1;
+    }
+
+    .review-footer {
+        background: white;
+        padding: 1.25rem 2rem;
+        border-top: 1px solid #e2e8f0;
+        display: flex;
+        justify-content: flex-end;
+        gap: 0.75rem;
+        flex-shrink: 0;
+    }
+</style>
+
+<!-- Review Overlay (Custom) -->
+<div id="popupInline" class="review-overlay">
+    <div class="review-box">
+        <div class="review-header">
+            <h5 class="fw-bold mb-0 text-dark">Review Responses</h5>
+            <button type="button" class="btn-close" onclick="closeReview()"></button>
+        </div>
+        <div id="reviewContent" class="review-body"></div>
+        <div class="review-footer">
+            <button class="btn btn-outline-secondary" onclick="editForm()">Edit</button>
+            <button class="btn btn-success" id="finalSubmitBtn" onclick="finalSubmit()">Confirm Submission</button>
+        </div>
+    </div>
+</div>

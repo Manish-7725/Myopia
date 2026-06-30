@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Signup • Myopia Study</title>
+    <meta name="description" content="Create your Myopia Study account and verify your email to get started.">
+    <link rel="icon"
+        href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>👁️</text></svg>">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" />
+
+    <style>
+        :root {
+            --ink: #0f172a;
+            --muted: #6b7a90;
+            --accent: #0ea5e9;
+            --panel: #ffffff;
+        }
+
+        body {
+            font-family: 'Manrope', 'Inter', sans-serif;
+            background: radial-gradient(1200px at 10% 20%, rgba(14, 165, 233, 0.10), transparent 35%),
+                        radial-gradient(900px at 90% 10%, rgba(31, 191, 143, 0.12), transparent 40%),
+                        #f6f9ff;
+            color: var(--ink);
+            min-height: 100vh;
+        }
+
+        .auth-shell {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 2rem 1.5rem;
+        }
+
+        .auth-card {
+            width: 100%;
+            max-width: 720px;
+            background: rgba(255, 255, 255, 0.96);
+            backdrop-filter: blur(8px);
+            border-radius: 22px;
+            box-shadow: 0 22px 60px rgba(15, 23, 42, 0.14);
+            border: 1px solid #e5edf8;
+            padding: 3rem 4rem;
+        }
+
+        .brand-badge {
+            width: 48px;
+            height: 48px;
+            border-radius: 14px;
+            background: linear-gradient(135deg, #0ea5e9, #0b7ac4);
+            color: #fff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 10px 25px rgba(14, 165, 233, 0.3);
+        }
+
+        .input-with-icon { position: relative; }
+        .input-with-icon .form-control { padding-right: 3rem; border-radius: 12px; }
+        .input-with-icon .toggle-password {
+            position: absolute; top: 50%; right: 1rem;
+            transform: translateY(-50%); cursor: pointer; color: #6c757d;
+        }
+
+        .form-control { border-radius: 12px; }
+
+        .btn-primary {
+            background: var(--accent);
+            border-color: var(--accent);
+            border-radius: 12px;
+            box-shadow: 0 10px 25px rgba(14, 165, 233, 0.25);
+        }
+        .btn-primary:hover { background: #0b7ac4; border-color: #0b7ac4; }
+        .sub-text { color: var(--muted); }
+
+        .view-container > div { display: none; }
+        .view-container > div.active { display: block; }
+
+        /* OTP digit inputs */
+        .otp-inputs { display: flex; gap: 10px; justify-content: center; }
+        .otp-inputs input {
+            width: 52px; height: 60px;
+            text-align: center; font-size: 1.5rem; font-weight: 700;
+            border: 2px solid #dee2e6; border-radius: 12px;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+        .otp-inputs input:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.15);
+            outline: none;
+        }
+
+        .resend-text { color: var(--muted); font-size: 0.9rem; }
+        .resend-text a { cursor: pointer; }
+
+        @media (max-width: 576px) {
+            .auth-card { padding: 2.25rem 1.75rem; border-radius: 18px; }
+            .otp-inputs input { width: 44px; height: 52px; font-size: 1.25rem; }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="auth-shell">
+        <div class="auth-card">
+            <div class="text-center mb-4" id="headerSection">
+                <div class="brand-badge">
+                    <i class="fa-solid fa-eye"></i>
+                </div>
+                <h2 class="fw-bold mt-3 mb-1" id="headerTitle">Create your account</h2>
+                <p class="sub-text mb-0" id="headerSubtitle">Sign up to get started with the Myopia Study portal.</p>
+            </div>
+
+            <div class="view-container">
+                <!-- View 1: Signup Form -->
+                <div id="signupView" class="active">
+                    <form id="signupForm" class="w-100" novalidate>
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label" for="firstName">First Name</label>
+                                <input type="text" id="firstName" class="form-control" required>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label" for="lastName">Last Name</label>
+                                <input type="text" id="lastName" class="form-control" required>
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="username">Username</label>
+                            <input type="text" id="username" class="form-control" required autocomplete="username">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="email">Email</label>
+                            <input type="email" id="email" class="form-control" required autocomplete="email">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="password">Password</label>
+                            <div class="input-with-icon">
+                                <input type="password" id="password" class="form-control pe-5" required minlength="8" autocomplete="new-password">
+                                <i class="bi bi-eye toggle-password" data-target="password"></i>
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="confirmPassword">Confirm Password</label>
+                            <div class="input-with-icon">
+                                <input type="password" id="confirmPassword" class="form-control pe-5" required autocomplete="new-password">
+                                <i class="bi bi-eye toggle-password" data-target="confirmPassword"></i>
+                            </div>
+                        </div>
+                        <button type="submit" id="signupBtn" class="btn btn-primary w-100 mt-2 py-2">Create account</button>
+                        <div id="signupError" class="text-danger small mt-3 d-none text-center"></div>
+                        <div class="text-center mt-4 sub-text">
+                            Already have an account? <a href="/login/">Login</a>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- View 2: OTP Verification -->
+                <div id="otpView">
+                    <div class="text-center mb-4">
+                        <div class="d-inline-flex align-items-center justify-content-center rounded-3 bg-primary bg-opacity-10 p-3 text-primary shadow-sm" style="width:64px;height:64px;">
+                            <i class="fa-solid fa-envelope-open-text fs-4"></i>
+                        </div>
+                        <h3 class="fw-bold mt-3 mb-1">Verify your email</h3>
+                        <p class="sub-text">We've sent a 6-digit verification code to<br><strong id="otpEmailDisplay"></strong></p>
+                    </div>
+
+                    <div class="otp-inputs mb-4" id="otpInputs">
+                        <input type="text" maxlength="1" inputmode="numeric" pattern="[0-9]" aria-label="Digit 1">
+                        <input type="text" maxlength="1" inputmode="numeric" pattern="[0-9]" aria-label="Digit 2">
+                        <input type="text" maxlength="1" inputmode="numeric" pattern="[0-9]" aria-label="Digit 3">
+                        <input type="text" maxlength="1" inputmode="numeric" pattern="[0-9]" aria-label="Digit 4">
+                        <input type="text" maxlength="1" inputmode="numeric" pattern="[0-9]" aria-label="Digit 5">
+                        <input type="text" maxlength="1" inputmode="numeric" pattern="[0-9]" aria-label="Digit 6">
+                    </div>
+
+                    <div id="otpError" class="text-danger small mb-3 d-none text-center"></div>
+
+                    <button type="button" id="verifyOtpBtn" class="btn btn-primary w-100 py-2">Verify</button>
+
+                    <div class="text-center mt-3 resend-text">
+                        <span id="resendInfo">Resend code in <strong id="resendCountdown">60</strong>s</span>
+                        <a id="resendLink" class="d-none text-decoration-none" href="#">Didn't receive code? <strong>Resend OTP</strong></a>
+                    </div>
+
+                    <div class="text-center mt-3 sub-text">
+                        <a href="/login/">Return to login</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="/static/js/utils.js"></script>
+    <script src="/static/js/signup.js"></script>
+</body>
+
+</html>

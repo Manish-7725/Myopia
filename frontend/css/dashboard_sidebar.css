@@ -1,0 +1,95 @@
+#sidebar {
+    width: var(--sidebar-width);
+    height: 100vh;
+    position: fixed;
+    inset: 0 auto 0 0;
+    background: linear-gradient(180deg, #ffffff 0%, #f4f9ff 100%);
+    border-right: 1px solid var(--line);
+    z-index: 1040;
+    transform: translateX(-100%);
+    transition: transform var(--transition);
+    display: flex;
+    flex-direction: column;
+}
+
+#sidebar.show {
+    transform: translateX(0);
+    box-shadow: 16px 0 48px rgba(10, 47, 80, 0.18);
+}
+
+.sidebar-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(8, 30, 47, 0.4);
+    backdrop-filter: blur(2px);
+    z-index: 1030;
+}
+
+.sidebar-overlay.show {
+    display: block;
+}
+
+#sidebar .btn-close-sidebar {
+    position: absolute;
+    top: var(--space-3);
+    right: var(--space-4);
+    border: none;
+    background: transparent;
+    color: var(--text-soft);
+    font-size: var(--fs-500);
+}
+
+#sidebar .sidebar-brand {
+    padding: var(--space-7) var(--space-6) var(--space-6);
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    color: var(--text-main);
+    font-weight: var(--fw-bold);
+}
+
+.sidebar-brand-icon {
+    width: 44px;
+    height: 44px;
+    background: linear-gradient(135deg, #0891d3, #0b7bbf);
+}
+
+#sidebar .nav-link {
+    margin: var(--space-1) var(--space-3);
+    border-radius: var(--radius-md);
+    padding: var(--space-3) var(--space-4);
+    color: var(--text-muted);
+    border: 1px solid transparent;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    font-weight: var(--fw-semibold);
+    transition: all var(--transition);
+}
+
+#sidebar .nav-link i {
+    width: 20px;
+    text-align: center;
+    font-size: 1rem;
+}
+
+#sidebar .nav-link:hover {
+    background: var(--surface);
+    color: var(--primary);
+    border-color: #d3e8fb;
+}
+
+#sidebar .nav-link.active {
+    background: linear-gradient(135deg, var(--primary-soft), #f0f8ff);
+    color: var(--primary);
+    border-color: #bfdef8;
+    box-shadow: 0 6px 14px rgba(12, 115, 183, 0.1);
+}
+
+#sidebar .mt-auto {
+    margin-top: auto;
+    border-top-color: #dfebf5 !important;
+    background: rgba(255, 255, 255, 0.7);
+}
