@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart' hide BluetoothService;
 
@@ -15,10 +17,11 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   String? _username;
   String? _role;
-  
+
   // Navigation State
   int _selectedIndex = 0;
   bool _isRailExtended = true;
+  bool _bluetoothPanelOpen = false;
 
   late AnimationController _pulseController;
   late Animation<double> _pulseAnimation;
@@ -40,10 +43,11 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
     );
 
     // Initialize Bluetooth Service
-    BluetoothService.instance.init();
+    unawaited(BluetoothService.instance.init());
 
     // Listen to scanning state to trigger pulse animation
     BluetoothService.instance.isScanning.addListener(_onScanStateChanged);
+    BluetoothService.instance.statusMessage.addListener(_onBluetoothMessage);
   }
 
   void _onScanStateChanged() {
@@ -55,6 +59,15 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
         _pulseController.reset();
       }
     }
+  }
+
+  void _onBluetoothMessage() {
+    final message = BluetoothService.instance.statusMessage.value;
+    if (message == null || !mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+    BluetoothService.instance.statusMessage.value = null;
   }
 
   Future<void> _loadUserData() async {
@@ -80,6 +93,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   @override
   void dispose() {
     BluetoothService.instance.isScanning.removeListener(_onScanStateChanged);
+    BluetoothService.instance.statusMessage.removeListener(_onBluetoothMessage);
     _pulseController.dispose();
     super.dispose();
   }
@@ -87,156 +101,238 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   Future<void> _handleToggleScan() async {
     final error = await BluetoothService.instance.toggleScan();
     if (error != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error)));
+    }
+  }
+
+  Future<void> _handleRefresh() async {
+    final error = await BluetoothService.instance.refresh();
+    if (error != null && mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error)));
     }
   }
 
   Future<void> _handleConnect(BluetoothDevice device) async {
     final error = await BluetoothService.instance.connectToDevice(device);
     if (error != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error)));
     }
   }
 
   Future<void> _handleDisconnect(BluetoothDevice device) async {
     final error = await BluetoothService.instance.disconnectDevice(device);
     if (error != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error)));
     }
   }
 
   // ── UI Components ────────────────────────────────────────────────────────
 
-  Widget _buildBluetoothEndDrawer() {
-    return Drawer(
-      width: 350,
-      child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Header with scan button
-            Container(
-              padding: const EdgeInsets.all(20),
-              color: Theme.of(context).colorScheme.primaryContainer,
-              child: Column(
-                children: [
-                  const Text(
-                    'Device Manager',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 20),
-                  GestureDetector(
-                    onTap: _handleToggleScan,
-                    child: ValueListenableBuilder<bool>(
-                      valueListenable: BluetoothService.instance.isScanning,
-                      builder: (context, isScanning, child) {
-                        return AnimatedBuilder(
-                          animation: _pulseAnimation,
-                          builder: (context, child) {
-                            return Transform.scale(
-                              scale: isScanning ? _pulseAnimation.value : 1.0,
-                              child: Container(
-                                width: 80,
-                                height: 80,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: isScanning
-                                      ? Theme.of(context).colorScheme.primary.withAlpha(50)
-                                      : Theme.of(context).colorScheme.surface,
-                                  border: Border.all(
-                                    color: isScanning
-                                        ? Theme.of(context).colorScheme.primary
-                                        : Colors.transparent,
-                                    width: 3,
-                                  ),
-                                ),
-                                child: Icon(
-                                  isScanning ? Icons.bluetooth_searching : Icons.bluetooth,
-                                  size: 36,
-                                  color: Theme.of(context).colorScheme.primary,
-                                ),
-                              ),
-                            );
-                          }
-                        );
-                      },
+  Widget _buildBluetoothEndDrawer() => Drawer(
+    width: 350,
+    child: SafeArea(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(20),
+            color: Theme.of(context).colorScheme.primaryContainer,
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Device Manager',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Rescan devices',
+                      onPressed: _handleRefresh,
+                      icon: const Icon(Icons.refresh),
+                    ),
+                  ],
+                ),
+                GestureDetector(
+                  onTap: _handleToggleScan,
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: BluetoothService.instance.isScanning,
+                    builder: (context, isScanning, _) => AnimatedBuilder(
+                      animation: _pulseAnimation,
+                      builder: (context, _) => Transform.scale(
+                        scale: isScanning ? _pulseAnimation.value : 1,
+                        child: CircleAvatar(
+                          radius: 40,
+                          backgroundColor: Theme.of(
+                            context,
+                          ).colorScheme.surface,
+                          child: Icon(
+                            isScanning
+                                ? Icons.bluetooth_searching
+                                : Icons.bluetooth,
+                            size: 36,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  ValueListenableBuilder<bool>(
-                    valueListenable: BluetoothService.instance.isScanning,
-                    builder: (context, isScanning, child) {
-                      return Text(isScanning ? 'Scanning...' : 'Tap to scan');
+                ),
+                const SizedBox(height: 8),
+                ValueListenableBuilder<bool>(
+                  valueListenable: BluetoothService.instance.isScanning,
+                  builder: (context, scanning, _) =>
+                      Text(scanning ? 'Scanning…' : 'Tap to scan'),
+                ),
+                DropdownButton<DeviceSort>(
+                  value: BluetoothService.instance.sort,
+                  underline: const SizedBox.shrink(),
+                  onChanged: (value) {
+                    if (value != null) BluetoothService.instance.setSort(value);
+                  },
+                  items: const [
+                    DropdownMenuItem(
+                      value: DeviceSort.connected,
+                      child: Text('Connected first'),
+                    ),
+                    DropdownMenuItem(
+                      value: DeviceSort.signal,
+                      child: Text('Strongest signal'),
+                    ),
+                    DropdownMenuItem(
+                      value: DeviceSort.name,
+                      child: Text('Alphabetical'),
+                    ),
+                  ],
+                ),
+                ValueListenableBuilder<Duration>(
+                  valueListenable: BluetoothService.instance.scanTimeout,
+                  builder: (context, timeout, _) => DropdownButton<Duration>(
+                    value: timeout,
+                    underline: const SizedBox.shrink(),
+                    onChanged: (value) {
+                      if (value != null) {
+                        BluetoothService.instance.setScanTimeout(value);
+                      }
                     },
+                    items: const [
+                      DropdownMenuItem(
+                        value: Duration(seconds: 10),
+                        child: Text('Scan for 10 seconds'),
+                      ),
+                      DropdownMenuItem(
+                        value: Duration(seconds: 15),
+                        child: Text('Scan for 15 seconds'),
+                      ),
+                      DropdownMenuItem(
+                        value: Duration(seconds: 30),
+                        child: Text('Scan for 30 seconds'),
+                      ),
+                    ],
                   ),
-                ],
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ValueListenableBuilder<List<BleDeviceRecord>>(
+              valueListenable: BluetoothService.instance.devices,
+              builder: (context, devices, _) => RefreshIndicator(
+                onRefresh: _handleRefresh,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.all(16),
+                  children: devices.isEmpty
+                      ? const [
+                          Padding(
+                            padding: EdgeInsets.only(top: 48),
+                            child: Center(
+                              child: Text(
+                                'No devices found yet. Pull down to rescan.',
+                              ),
+                            ),
+                          ),
+                        ]
+                      : devices.map(_buildDeviceCard).toList(),
+                ),
               ),
             ),
-            
-            // Device Lists
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  // Connected Devices List
-                  ValueListenableBuilder<List<BluetoothDevice>>(
-                    valueListenable: BluetoothService.instance.connectedDevices,
-                    builder: (context, connectedDevices, child) {
-                      if (connectedDevices.isEmpty) return const SizedBox.shrink();
-                      
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Active Connections', style: TextStyle(fontWeight: FontWeight.bold)),
-                          const SizedBox(height: 8),
-                          ...connectedDevices.map((d) => _buildDeviceCard(device: d, isConnected: true)),
-                          const Divider(height: 32),
-                        ],
-                      );
-                    },
-                  ),
-                  
-                  // Discovered Devices List
-                  ValueListenableBuilder<bool>(
-                    valueListenable: BluetoothService.instance.isScanning,
-                    builder: (context, isScanning, child) {
-                      return ValueListenableBuilder<List<ScanResult>>(
-                        valueListenable: BluetoothService.instance.discoveredDevices,
-                        builder: (context, discoveredDevices, child) {
-                          if (!isScanning && discoveredDevices.isEmpty) {
-                             return const SizedBox.shrink();
-                          }
-                          
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text('Discovered Devices', style: TextStyle(fontWeight: FontWeight.bold)),
-                              const SizedBox(height: 8),
-                              if (discoveredDevices.isEmpty && isScanning)
-                                const Center(child: Padding(
-                                  padding: EdgeInsets.all(20),
-                                  child: CircularProgressIndicator(),
-                                ))
-                              else
-                                ...discoveredDevices.map((r) {
-                                  // Don't show if it's already connected
-                                  final isConnected = BluetoothService.instance.connectedDevices.value
-                                      .any((d) => d.remoteId == r.device.remoteId);
-                                  if (isConnected) return const SizedBox.shrink();
-                                  
-                                  final advName = r.advertisementData.advName;
-                                  final customName = r.device.platformName.isNotEmpty ? r.device.platformName : (advName.isNotEmpty ? advName : 'Unknown Device');
+          ),
+        ],
+      ),
+    ),
+  );
 
-                                  return _buildDeviceCard(device: r.device, isConnected: false, customName: customName);
-                                }),
-                            ],
-                          );
-                        },
-                      );
-                    },
-                  ),
-                ],
+  Widget _buildDeviceCard(BleDeviceRecord record) {
+    final status = switch (record.connectionState) {
+      BleConnectionStatus.connected => 'Connected',
+      BleConnectionStatus.connecting => 'Connecting…',
+      BleConnectionStatus.disconnecting => 'Disconnecting…',
+      BleConnectionStatus.disconnected => 'Disconnected',
+    };
+    return Card(
+      elevation: 0,
+      color: record.isConnected
+          ? Theme.of(context).colorScheme.primaryContainer.withAlpha(100)
+          : Theme.of(context).colorScheme.surfaceContainerHighest,
+      child: ListTile(
+        leading: Icon(
+          Icons.devices_other,
+          color: Theme.of(context).colorScheme.primary,
+        ),
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(
+                record.name,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
+                ),
               ),
+            ),
+            if (record.isFavorite)
+              const Icon(Icons.star, color: Colors.amber, size: 18),
+          ],
+        ),
+        subtitle: Text(
+          '${record.device.remoteId.str}\n$status • ${record.rssi} dBm',
+          style: const TextStyle(fontSize: 12),
+        ),
+        isThreeLine: true,
+        trailing: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (record.isBusy)
+              const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else
+              TextButton(
+                onPressed: () => record.isConnected
+                    ? _handleDisconnect(record.device)
+                    : _handleConnect(record.device),
+                child: Text(record.isConnected ? 'Disconnect' : 'Connect'),
+              ),
+            IconButton(
+              tooltip: record.isFavorite ? 'Remove favorite' : 'Save favorite',
+              visualDensity: VisualDensity.compact,
+              onPressed: () =>
+                  BluetoothService.instance.toggleFavorite(record.device),
+              icon: Icon(record.isFavorite ? Icons.star : Icons.star_border),
             ),
           ],
         ),
@@ -244,37 +340,28 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
     );
   }
 
-  Widget _buildDeviceCard({required BluetoothDevice device, required bool isConnected, String? customName}) {
-    final name = customName ?? (device.platformName.isNotEmpty ? device.platformName : 'Unknown Device');
-    return Card(
-      elevation: 0,
-      color: isConnected 
-          ? Theme.of(context).colorScheme.primaryContainer.withAlpha(100) 
-          : Theme.of(context).colorScheme.surfaceContainerHighest,
-      shape: RoundedRectangleBorder(
-        side: BorderSide(
-          color: isConnected ? Theme.of(context).colorScheme.primary : Colors.transparent,
-        ),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: ListTile(
-        leading: Icon(Icons.devices_other, color: Theme.of(context).colorScheme.primary),
-        title: Text(name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-        subtitle: Text('${device.remoteId.str}\n${isConnected ? 'Connected' : 'Available'}', style: const TextStyle(fontSize: 12)),
-        trailing: TextButton(
-          onPressed: () => isConnected ? _handleDisconnect(device) : _handleConnect(device),
-          child: Text(isConnected ? 'Disconnect' : 'Connect'),
-        ),
-      ),
-    );
-  }
-
   // Common list of navigation items
   final List<NavigationRailDestination> _navItems = const [
-    NavigationRailDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard), label: Text('Dashboard')),
-    NavigationRailDestination(icon: Icon(Icons.people_outline), selectedIcon: Icon(Icons.people), label: Text('Patients')),
-    NavigationRailDestination(icon: Icon(Icons.assignment_outlined), selectedIcon: Icon(Icons.assignment), label: Text('Forms')),
-    NavigationRailDestination(icon: Icon(Icons.calendar_today_outlined), selectedIcon: Icon(Icons.calendar_today), label: Text('Follow-ups')),
+    NavigationRailDestination(
+      icon: Icon(Icons.dashboard_outlined),
+      selectedIcon: Icon(Icons.dashboard),
+      label: Text('Dashboard'),
+    ),
+    NavigationRailDestination(
+      icon: Icon(Icons.people_outline),
+      selectedIcon: Icon(Icons.people),
+      label: Text('Patients'),
+    ),
+    NavigationRailDestination(
+      icon: Icon(Icons.assignment_outlined),
+      selectedIcon: Icon(Icons.assignment),
+      label: Text('Forms'),
+    ),
+    NavigationRailDestination(
+      icon: Icon(Icons.calendar_today_outlined),
+      selectedIcon: Icon(Icons.calendar_today),
+      label: Text('Follow-ups'),
+    ),
   ];
 
   Widget _buildSidebar(bool isWideScreen) {
@@ -294,19 +381,26 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
         destinations: _navItems,
       );
     }
-    
+
     // Mobile Drawer
     return Drawer(
       child: ListView(
         padding: EdgeInsets.zero,
         children: [
           DrawerHeader(
-            decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary),
-            child: const Text('Myopia App', style: TextStyle(color: Colors.white, fontSize: 24)),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.primary,
+            ),
+            child: const Text(
+              'Myopia App',
+              style: TextStyle(color: Colors.white, fontSize: 24),
+            ),
           ),
           for (int i = 0; i < _navItems.length; i++)
             ListTile(
-              leading: _selectedIndex == i ? _navItems[i].selectedIcon : _navItems[i].icon,
+              leading: _selectedIndex == i
+                  ? _navItems[i].selectedIcon
+                  : _navItems[i].icon,
               title: _navItems[i].label,
               selected: _selectedIndex == i,
               onTap: () {
@@ -324,7 +418,11 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.dashboard, size: 80, color: Theme.of(context).colorScheme.primary.withAlpha(100)),
+          Icon(
+            Icons.dashboard,
+            size: 80,
+            color: Theme.of(context).colorScheme.primary.withAlpha(100),
+          ),
           const SizedBox(height: 20),
           Text(
             'Welcome, ${_username ?? ''}',
@@ -349,6 +447,21 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
       key: _scaffoldKey,
       drawer: isWideScreen ? null : _buildSidebar(false),
       endDrawer: _buildBluetoothEndDrawer(),
+      onEndDrawerChanged: (isOpened) {
+        _bluetoothPanelOpen = isOpened;
+        if (isOpened) {
+          final messenger = ScaffoldMessenger.of(context);
+          unawaited(
+            BluetoothService.instance.openPanel().then((error) {
+              if (error != null && mounted && _bluetoothPanelOpen) {
+                messenger.showSnackBar(SnackBar(content: Text(error)));
+              }
+            }),
+          );
+        } else {
+          unawaited(BluetoothService.instance.closePanel());
+        }
+      },
       appBar: AppBar(
         // If wide screen, hide default hamburger (we use the rail's menu button instead)
         leading: isWideScreen ? const SizedBox.shrink() : null,
@@ -363,7 +476,9 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                 ValueListenableBuilder<List<BluetoothDevice>>(
                   valueListenable: BluetoothService.instance.connectedDevices,
                   builder: (context, connectedDevices, child) {
-                    if (connectedDevices.isEmpty) return const SizedBox.shrink();
+                    if (connectedDevices.isEmpty) {
+                      return const SizedBox.shrink();
+                    }
                     return Positioned(
                       right: 0,
                       top: 0,
@@ -376,8 +491,8 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                         ),
                       ),
                     );
-                  }
-                )
+                  },
+                ),
               ],
             ),
             tooltip: 'Bluetooth Devices',
@@ -393,8 +508,12 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
             icon: CircleAvatar(
               backgroundColor: Theme.of(context).colorScheme.primaryContainer,
               child: Text(
-                _username?.isNotEmpty == true ? _username![0].toUpperCase() : 'U',
-                style: TextStyle(color: Theme.of(context).colorScheme.onPrimaryContainer),
+                _username?.isNotEmpty == true
+                    ? _username![0].toUpperCase()
+                    : 'U',
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onPrimaryContainer,
+                ),
               ),
             ),
             onSelected: (value) {
@@ -403,7 +522,10 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
             itemBuilder: (BuildContext context) => [
               PopupMenuItem<String>(
                 enabled: false,
-                child: Text('Logged in as ${_username ?? ''}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                child: Text(
+                  'Logged in as ${_username ?? ''}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
               ),
               PopupMenuItem<String>(
                 enabled: false,
@@ -427,9 +549,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
         children: [
           if (isWideScreen) _buildSidebar(true),
           if (isWideScreen) const VerticalDivider(thickness: 1, width: 1),
-          Expanded(
-            child: _buildDashboard(),
-          ),
+          Expanded(child: _buildDashboard()),
         ],
       ),
     );
