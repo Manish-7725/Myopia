@@ -21,6 +21,7 @@ class BleDeviceRecord {
     required this.rssi,
     required this.connectionState,
     required this.isFavorite,
+    this.manufacturerData = const {},
   });
 
   final BluetoothDevice device;
@@ -28,6 +29,7 @@ class BleDeviceRecord {
   final int rssi;
   final BleConnectionStatus connectionState;
   final bool isFavorite;
+  final Map<int, List<int>> manufacturerData;
 
   String get id => device.remoteId.str;
   bool get isConnected => connectionState == BleConnectionStatus.connected;
@@ -41,12 +43,14 @@ class BleDeviceRecord {
     int? rssi,
     BleConnectionStatus? connectionState,
     bool? isFavorite,
+    Map<int, List<int>>? manufacturerData,
   }) => BleDeviceRecord(
     device: device ?? this.device,
     name: name ?? this.name,
     rssi: rssi ?? this.rssi,
     connectionState: connectionState ?? this.connectionState,
     isFavorite: isFavorite ?? this.isFavorite,
+    manufacturerData: manufacturerData ?? this.manufacturerData,
   );
 }
 
@@ -79,7 +83,7 @@ class BluetoothService {
   Timer? _scanTimer;
   bool _initialized = false;
   bool _disposed = false;
-  DeviceSort _sort = DeviceSort.connected;
+  DeviceSort _sort = DeviceSort.signal;
 
   DeviceSort get sort => _sort;
 
@@ -295,7 +299,12 @@ class BluetoothService {
 
   void _mergeScanResults(List<ScanResult> results) {
     for (final result in results) {
-      _upsert(result.device, rssi: result.rssi, name: _scanName(result));
+      _upsert(
+        result.device,
+        rssi: result.rssi,
+        name: _scanName(result),
+        manufacturerData: result.advertisementData.manufacturerData,
+      );
     }
   }
 
@@ -304,6 +313,7 @@ class BluetoothService {
     int? rssi,
     String? name,
     BleConnectionStatus? state,
+    Map<int, List<int>>? manufacturerData,
   }) {
     final id = device.remoteId.str;
     final current = _records[id];
@@ -315,6 +325,7 @@ class BluetoothService {
                   rssi: rssi ?? -127,
                   connectionState: state ?? BleConnectionStatus.disconnected,
                   isFavorite: _favorites.contains(id),
+                  manufacturerData: manufacturerData ?? const {},
                 ))
             .copyWith(
               device: device,
@@ -322,6 +333,7 @@ class BluetoothService {
               rssi: rssi,
               connectionState: state,
               isFavorite: _favorites.contains(id),
+              manufacturerData: manufacturerData,
             );
     _publish();
   }

@@ -6,6 +6,8 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart' hide BluetoothService;
 import 'login.dart';
 import 'services/auth_service.dart';
 import 'services/bluetooth_service.dart';
+import 'services/qr_service.dart';
+import 'services/wifi_service.dart';
 
 class Home extends StatefulWidget {
   const Home({super.key});
@@ -22,6 +24,8 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   int _selectedIndex = 0;
   bool _isRailExtended = true;
   bool _bluetoothPanelOpen = false;
+
+  Map<String, dynamic>? _scannedData;
 
   late AnimationController _pulseController;
   late Animation<double> _pulseAnimation;
@@ -44,6 +48,9 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
 
     // Initialize Bluetooth Service
     unawaited(BluetoothService.instance.init());
+    
+    // Initialize Wi-Fi Monitoring
+    WiFiService.instance.startMonitoring();
 
     // Listen to scanning state to trigger pulse animation
     BluetoothService.instance.isScanning.addListener(_onScanStateChanged);
@@ -94,8 +101,83 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   void dispose() {
     BluetoothService.instance.isScanning.removeListener(_onScanStateChanged);
     BluetoothService.instance.statusMessage.removeListener(_onBluetoothMessage);
+    WiFiService.instance.stopMonitoring();
     _pulseController.dispose();
     super.dispose();
+  }
+
+  Future<void> _handleScanQR() async {
+    final result = await QRService.openScanner(context);
+    if (result != null) {
+      final data = QRService.validateAndParse(result);
+      setState(() {
+        _scannedData = data ?? {'raw': result, 'error': 'Invalid JSON'};
+      });
+    }
+  }
+
+  Future<void> _handleConnectWifi() async {
+    if (_scannedData != null && _scannedData!.containsKey('ssid')) {
+      final ssid = _scannedData!['ssid'] as String;
+      final password = _scannedData!['password'] as String? ?? '';
+      
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Connecting to $ssid...')));
+      final success = await WiFiService.instance.connect(ssid, password);
+      
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(success ? 'Connected to WiFi!' : 'Failed to connect')),
+        );
+      }
+    }
+  }
+
+  Future<void> _showManualConnectDialog() async {
+    final ssidController = TextEditingController();
+    final passwordController = TextEditingController();
+    
+    final result = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Connect to Wi-Fi manually'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: ssidController,
+              decoration: const InputDecoration(labelText: 'Network Name (SSID)'),
+            ),
+            TextField(
+              controller: passwordController,
+              decoration: const InputDecoration(labelText: 'Password'),
+              obscureText: true,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(context, {
+                'ssid': ssidController.text.trim(),
+                'password': passwordController.text,
+              });
+            },
+            child: const Text('Connect'),
+          ),
+        ],
+      ),
+    );
+    
+    if (result != null && result['ssid']!.isNotEmpty) {
+      setState(() {
+        _scannedData = result;
+      });
+      await _handleConnectWifi();
+    }
   }
 
   Future<void> _handleToggleScan() async {
@@ -281,6 +363,17 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
       BleConnectionStatus.disconnecting => 'Disconnecting…',
       BleConnectionStatus.disconnected => 'Disconnected',
     };
+
+    String mfgText = '';
+    if (record.manufacturerData.isNotEmpty) {
+      final mfgEntries = record.manufacturerData.entries.map((e) {
+        final hexId = '0x${e.key.toRadixString(16).padLeft(4, '0').toUpperCase()}';
+        final hexData = e.value.map((b) => b.toRadixString(16).padLeft(2, '0').toUpperCase()).join(' ');
+        return '$hexId: [$hexData]';
+      }).join(', ');
+      mfgText = '\nMfg: $mfgEntries';
+    }
+
     return Card(
       elevation: 0,
       color: record.isConnected
@@ -307,7 +400,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
           ],
         ),
         subtitle: Text(
-          '${record.device.remoteId.str}\n$status • ${record.rssi} dBm',
+          '${record.device.remoteId.str}\n$status • ${record.rssi} dBm$mfgText',
           style: const TextStyle(fontSize: 12),
         ),
         isThreeLine: true,
@@ -415,25 +508,79 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
 
   Widget _buildDashboard() {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.dashboard,
-            size: 80,
-            color: Theme.of(context).colorScheme.primary.withAlpha(100),
-          ),
-          const SizedBox(height: 20),
-          Text(
-            'Welcome, ${_username ?? ''}',
-            style: Theme.of(context).textTheme.headlineMedium,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Select an item from the sidebar to begin.',
-            style: Theme.of(context).textTheme.bodyLarge,
-          ),
-        ],
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.dashboard,
+              size: 80,
+              color: Theme.of(context).colorScheme.primary.withAlpha(100),
+            ),
+            const SizedBox(height: 20),
+            Text(
+              'Welcome, ${_username ?? ''}',
+              style: Theme.of(context).textTheme.headlineMedium,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Select an item from the sidebar to begin.',
+              style: Theme.of(context).textTheme.bodyLarge,
+            ),
+            const SizedBox(height: 40),
+            ElevatedButton.icon(
+              icon: const Icon(Icons.qr_code_scanner),
+              label: const Text('Scan Device QR'),
+              onPressed: _handleScanQR,
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.edit),
+              label: const Text('Enter Network Manually'),
+              onPressed: _showManualConnectDialog,
+            ),
+            const SizedBox(height: 20),
+            if (_scannedData != null)
+              Card(
+                margin: const EdgeInsets.symmetric(horizontal: 20),
+                child: Padding(
+                  padding: const EdgeInsets.all(16.0),
+                  child: Column(
+                    children: [
+                      const Text('Scanned Data:', style: TextStyle(fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 8),
+                      Text(_scannedData.toString()),
+                      const SizedBox(height: 16),
+                      if (_scannedData!.containsKey('ssid'))
+                        ElevatedButton.icon(
+                          icon: const Icon(Icons.wifi),
+                          label: const Text('Connect to Wi-Fi'),
+                          onPressed: _handleConnectWifi,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            const SizedBox(height: 20),
+            ValueListenableBuilder<bool>(
+              valueListenable: WiFiService.instance.isConnected,
+              builder: (context, isConnected, child) {
+                return ValueListenableBuilder<String?>(
+                  valueListenable: WiFiService.instance.currentIp,
+                  builder: (context, ip, child) {
+                    return Text(
+                      isConnected ? 'Wi-Fi: Connected (IP: ${ip ?? 'Unknown'})' : 'Wi-Fi: Disconnected',
+                      style: TextStyle(
+                        color: isConnected ? Colors.green : Colors.red,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    );
+                  }
+                );
+              },
+            ),
+          ],
+        ),
       ),
     );
   }

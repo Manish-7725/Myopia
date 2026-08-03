@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
@@ -30,8 +32,12 @@ class EmailNotVerifiedException implements Exception {
 
 class AuthService {
   /// Base URL of the Django backend.
-  /// Change this to your production URL before releasing.
-  static const String baseUrl = 'http://127.0.0.1:8000';
+  /// Android emulators require 10.0.2.2 to reach the host's localhost.
+  static String get baseUrl {
+    if (kIsWeb) return 'http://127.0.0.1:8000';
+    if (Platform.isAndroid) return 'http://192.168.0.29:8000';
+    return 'http://192.168.0.29:8000';
+  }
 
   static const _storage = FlutterSecureStorage();
 
