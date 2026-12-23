@@ -59,14 +59,31 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // ── Extract API error message ───────────────────────────────────────────
     function extractError(data) {
-        if (typeof data === 'string') return data;
+        if (!data) return 'An unexpected error occurred.';
+        let parsed = data;
+        if (typeof parsed === 'string') {
+            const trimmed = parsed.trim();
+            if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+                try {
+                    parsed = JSON.parse(trimmed);
+                } catch (_) {
+                    return parsed;
+                }
+            } else {
+                return parsed;
+            }
+        }
+        if (Array.isArray(parsed)) {
+            return parsed.map(item => extractError(item)).join(', ') || 'An unexpected error occurred.';
+        }
+        if (typeof parsed !== 'object') return String(parsed);
         for (const key of ['error', 'detail', 'message', 'non_field_errors']) {
-            if (data[key]) {
-                return Array.isArray(data[key]) ? data[key].join(', ') : String(data[key]);
+            if (parsed[key]) {
+                return Array.isArray(parsed[key]) ? parsed[key].join(', ') : String(parsed[key]);
             }
         }
         // Field-level errors
-        const parts = Object.entries(data).map(([k, v]) =>
+        const parts = Object.entries(parsed).map(([k, v]) =>
             `${k}: ${Array.isArray(v) ? v.join(', ') : v}`
         );
         return parts.length ? parts.join('\n') : 'An unexpected error occurred.';
@@ -118,9 +135,15 @@ document.addEventListener('DOMContentLoaded', function () {
             currentEmail = data.email || email;
             otpEmailDisplay.textContent = currentEmail;
             headerTitle.textContent = 'Verify your email';
-            headerSubtitle.textContent = 'Enter the 6-digit code we sent to your inbox.';
+            headerSubtitle.textContent = data.otp_sent === false
+                ? 'Account created, but the verification email could not be sent.'
+                : 'Enter the 6-digit code we sent to your inbox.';
             showView(otpView);
-            startResendTimer();
+            if (data.otp_sent === false) {
+                showError(otpError, data.message || 'Verification email could not be sent — please click "Resend OTP".');
+            } else {
+                startResendTimer();
+            }
             otpInputs[0].focus();
 
         } catch (err) {
@@ -234,6 +257,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 body: JSON.stringify({ email: currentEmail }),
                 skipAuth: true
             });
+
+            hideError(otpError);
+            headerSubtitle.textContent = data.message || 'A new 6-digit verification code has been sent to your inbox.';
 
             // Reset OTP fields
             otpInputs.forEach(i => (i.value = ''));

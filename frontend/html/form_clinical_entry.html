@@ -20,8 +20,8 @@
 
     .form-hero {
         background: radial-gradient(circle at 10% 20%, rgba(14, 165, 233, 0.12), transparent 35%),
-                    radial-gradient(circle at 80% 0%, rgba(52, 211, 153, 0.14), transparent 30%),
-                    #0b192f;
+            radial-gradient(circle at 80% 0%, rgba(52, 211, 153, 0.14), transparent 30%),
+            #0b192f;
         color: #e2f0ff;
         border-radius: 18px;
         padding: 20px 22px;
@@ -105,9 +105,17 @@
     }
 
     /* Always-expanded sections: disable toggle affordance */
-    .accordion-button::after { display: none; }
-    .accordion-button[aria-expanded] { pointer-events: none; }
-    .accordion-collapse { display: block !important; }
+    .accordion-button::after {
+        display: none;
+    }
+
+    .accordion-button[aria-expanded] {
+        pointer-events: none;
+    }
+
+    .accordion-collapse {
+        display: block !important;
+    }
 
     .accordion-body {
         background: var(--form-card);
@@ -126,8 +134,9 @@
         gap: 18px 20px;
         margin: 0;
     }
-    .accordion-body .row.g-4 > [class^="col-"],
-    .accordion-body .row.g-4 > [class*=" col-"] {
+
+    .accordion-body .row.g-4>[class^="col-"],
+    .accordion-body .row.g-4>[class*=" col-"] {
         width: 100%;
         padding: 0;
     }
@@ -191,8 +200,8 @@
         background: #eef7ff;
     }
 
-    .form-check-input:checked + .form-check-label,
-    .choice-chip input:checked + span {
+    .form-check-input:checked+.form-check-label,
+    .choice-chip input:checked+span {
         color: var(--form-accent);
         font-weight: 700;
     }
@@ -213,7 +222,7 @@
         font-weight: 600;
     }
 
-    .accordion-body .row.g-4 > div {
+    .accordion-body .row.g-4>div {
         background: #fbfdff;
         border: 1px solid var(--form-border);
         border-radius: 12px;
@@ -229,17 +238,20 @@
     .choice-row {
         margin-top: 6px;
     }
+
     .choice-row .form-check-input {
         width: 1.05rem;
         height: 1.05rem;
         margin: 0;
         accent-color: var(--form-accent);
     }
+
     .choice-row .form-check-label {
         font-weight: 600;
         color: var(--form-ink);
         line-height: 1.3;
     }
+
     .choice-chip {
         font-weight: 600;
     }
@@ -261,8 +273,161 @@
     }
 
     @media (max-width: 768px) {
-        .clinical-form { padding: 18px; }
-        .accordion-button { padding: 1.1rem 1.25rem; }
+        .clinical-form {
+            padding: 18px;
+        }
+
+        .accordion-button {
+            padding: 1.1rem 1.25rem;
+        }
+    }
+
+    /* ============================================================
+       DARK MODE SUPPORT FOR CLINICAL ENTRY FORM
+       ============================================================ */
+    body.dark-mode .clinical-form,
+    :root[data-theme="dark"] .clinical-form {
+        --form-accent: #38bdf8;
+        --form-accent-soft: rgba(56, 189, 248, 0.15);
+        --form-ink: #f1f5f9;
+        --form-muted: #94a3b8;
+        --form-border: #334155;
+        --form-card: #1e293b;
+        --form-bg: #0f172a;
+        background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%) !important;
+        border-color: #334155 !important;
+        color: #f1f5f9 !important;
+        box-shadow: 0 14px 45px rgba(0, 0, 0, 0.4) !important;
+    }
+
+    body.dark-mode .clinical-form .form-hero,
+    :root[data-theme="dark"] .clinical-form .form-hero {
+        background: #0b192f !important;
+        border: 1px solid #1e3a8a !important;
+        color: #e2f0ff !important;
+    }
+
+    body.dark-mode .clinical-form .accordion-item,
+    :root[data-theme="dark"] .clinical-form .accordion-item {
+        background: #1e293b !important;
+        border-color: #334155 !important;
+    }
+
+    body.dark-mode .clinical-form .accordion-button,
+    :root[data-theme="dark"] .clinical-form .accordion-button {
+        background-color: #1e293b !important;
+        color: #f1f5f9 !important;
+        border-color: #334155 !important;
+    }
+
+    body.dark-mode .clinical-form .accordion-button:not(.collapsed),
+    :root[data-theme="dark"] .clinical-form .accordion-button:not(.collapsed) {
+        background-color: #172554 !important;
+        color: #38bdf8 !important;
+        border-bottom: 1px solid #1e3a8a !important;
+    }
+
+    body.dark-mode .clinical-form .accordion-button .badge-dot,
+    :root[data-theme="dark"] .clinical-form .accordion-button .badge-dot {
+        background: rgba(56, 189, 248, 0.2) !important;
+        color: #38bdf8 !important;
+    }
+
+    body.dark-mode .clinical-form .accordion-button small,
+    :root[data-theme="dark"] .clinical-form .accordion-button small {
+        color: #94a3b8 !important;
+    }
+
+    body.dark-mode .clinical-form .accordion-body,
+    body.dark-mode .clinical-form .accordion-body.bg-white,
+    :root[data-theme="dark"] .clinical-form .accordion-body,
+    :root[data-theme="dark"] .clinical-form .accordion-body.bg-white {
+        background-color: #0f172a !important;
+        color: #f1f5f9 !important;
+    }
+
+    body.dark-mode .clinical-form .input-card,
+    body.dark-mode .clinical-form .accordion-body .row.g-4 > div,
+    body.dark-mode .clinical-form .card.bg-light,
+    :root[data-theme="dark"] .clinical-form .input-card,
+    :root[data-theme="dark"] .clinical-form .accordion-body .row.g-4 > div,
+    :root[data-theme="dark"] .clinical-form .card.bg-light {
+        background: #1e293b !important;
+        border-color: #334155 !important;
+        color: #f1f5f9 !important;
+    }
+
+    body.dark-mode .clinical-form .input-card label,
+    body.dark-mode .clinical-form .form-label,
+    :root[data-theme="dark"] .clinical-form .input-card label,
+    :root[data-theme="dark"] .clinical-form .form-label {
+        color: #f1f5f9 !important;
+    }
+
+    body.dark-mode .clinical-form .input-card .hint,
+    :root[data-theme="dark"] .clinical-form .input-card .hint {
+        color: #94a3b8 !important;
+    }
+
+    body.dark-mode .clinical-form .form-control,
+    body.dark-mode .clinical-form .form-select,
+    :root[data-theme="dark"] .clinical-form .form-control,
+    :root[data-theme="dark"] .clinical-form .form-select {
+        background-color: #0f172a !important;
+        border-color: #334155 !important;
+        color: #f1f5f9 !important;
+    }
+
+    body.dark-mode .clinical-form .form-control:focus,
+    body.dark-mode .clinical-form .form-select:focus,
+    :root[data-theme="dark"] .clinical-form .form-control:focus,
+    :root[data-theme="dark"] .clinical-form .form-select:focus {
+        border-color: #38bdf8 !important;
+        box-shadow: 0 0 0 0.15rem rgba(56, 189, 248, 0.25) !important;
+    }
+
+    body.dark-mode .clinical-form .input-group-text,
+    :root[data-theme="dark"] .clinical-form .input-group-text {
+        background-color: #1e293b !important;
+        border-color: #334155 !important;
+        color: #94a3b8 !important;
+    }
+
+    body.dark-mode .clinical-form .choice-row .form-check,
+    :root[data-theme="dark"] .clinical-form .choice-row .form-check {
+        background: #0f172a !important;
+        border-color: #334155 !important;
+        color: #f1f5f9 !important;
+    }
+
+    body.dark-mode .clinical-form .choice-row .form-check-label,
+    :root[data-theme="dark"] .clinical-form .choice-row .form-check-label {
+        color: #f1f5f9 !important;
+    }
+
+    body.dark-mode .clinical-form .choice-chip,
+    :root[data-theme="dark"] .clinical-form .choice-chip {
+        background: #1e293b !important;
+        border-color: #334155 !important;
+        color: #f1f5f9 !important;
+    }
+
+    body.dark-mode .clinical-form .choice-chip:hover,
+    :root[data-theme="dark"] .clinical-form .choice-chip:hover {
+        background: #172554 !important;
+        border-color: #38bdf8 !important;
+    }
+
+    body.dark-mode .clinical-form .badge.bg-white,
+    :root[data-theme="dark"] .clinical-form .badge.bg-white {
+        background-color: #1e293b !important;
+        color: #f1f5f9 !important;
+        border: 1px solid #334155 !important;
+    }
+
+    body.dark-mode .clinical-form #formSubmitBtnContainer,
+    :root[data-theme="dark"] .clinical-form #formSubmitBtnContainer {
+        border-top-color: #334155 !important;
     }
 </style>
 
@@ -271,10 +436,12 @@
         <div class="flex-grow-1">
             <div class="badge"><i class="bi bi-clipboard2-pulse me-2"></i>Clinical Intake</div>
             <h3 class="mt-2">Comprehensive Myopia Assessment</h3>
-            <p class="section-note">Capture demographics, lifestyle habits, ocular measurements, and treatment details in a structured flow.</p>
+            <p class="section-note">Capture demographics, lifestyle habits, ocular measurements, and treatment details
+                in a structured flow.</p>
         </div>
         <div class="text-end">
-            <div class="badge bg-white text-dark shadow-sm text-nowrap"><i class="bi bi-shield-lock me-1"></i> Secure Session</div>
+            <div class="badge bg-white text-dark shadow-sm text-nowrap"><i class="bi bi-shield-lock me-1"></i> Secure
+                Session</div>
         </div>
     </div>
 
@@ -299,8 +466,10 @@
                         <div class="input-card">
                             <div class="d-flex align-items-center justify-content-between gap-3">
                                 <div class="flex-grow-1">
-                                    <label class="form-label sm-1 small fw-bold text-muted" for="visitDateInput">Visit Date</label>
-                                    <input type="date" class="form-control" name="visit_date" id="visitDateInput" readonly>
+                                    <label class="form-label sm-1 small fw-bold text-muted" for="visitDateInput">Visit
+                                        Date</label>
+                                    <input type="date" class="form-control" name="visit_date" id="visitDateInput"
+                                        readonly>
                                     <div class="hint mt-1">Backdate when entering historical encounters.</div>
                                 </div>
                                 <div class="form-check form-switch mt-3">
@@ -313,13 +482,14 @@
                             <label class="form-label" for="full_name">Name of Student</label>
                             <input type="text" class="form-control" name="full_name" required id="full_name">
                         </div>
-                        
+
                         <!-- Face Registration during Demographic Collection -->
                         <div class="input-card">
                             <label class="form-label d-block">Student Face Registration</label>
                             <input type="hidden" name="face_image" id="face_image_input">
                             <div class="d-flex align-items-center gap-3">
-                                <button type="button" class="btn btn-outline-primary btn-sm" id="btnCaptureDemographicFace">
+                                <button type="button" class="btn btn-outline-primary btn-sm"
+                                    id="btnCaptureDemographicFace">
                                     <i class="bi bi-camera me-1"></i> Capture Face
                                 </button>
                                 <span id="face_capture_status" class="text-muted small">No face captured yet.</span>
@@ -345,19 +515,29 @@
                         </div>
                         <div class="input-card">
                             <label class="form-label" for="height">Height (cm)</label>
-                            <input type="number" class="form-control" name="height" min="1" max="300" step="any" id="height">
+                            <input type="number" class="form-control" name="height" min="1" max="300" step="any"
+                                id="height">
                         </div>
                         <div class="input-card">
                             <label class="form-label" for="weight">Weight (kg)</label>
-                            <input type="number" class="form-control" name="weight" min="05" max="150" step="any" id="weight">
+                            <input type="number" class="form-control" name="weight" min="05" max="150" step="any"
+                                id="weight">
                         </div>
                         <div class="input-card">
                             <label class="form-label d-block" for="parental_myopia">Parental Myopia</label>
                             <div class="choice-row">
-                                <label class="choice-chip"><input class="form-check-input" type="radio" name="parental_myopia" value="None" id="parental_myopia_none"><span>None</span></label>
-                                <label class="choice-chip"><input class="form-check-input" type="radio" name="parental_myopia" value="Father" id="parental_myopia_father"><span>Father</span></label>
-                                <label class="choice-chip"><input class="form-check-input" type="radio" name="parental_myopia" value="Mother" id="parental_myopia_mother"><span>Mother</span></label>
-                                <label class="choice-chip"><input class="form-check-input" type="radio" name="parental_myopia" value="Both" id="parental_myopia_both"><span>Both</span></label>
+                                <label class="choice-chip"><input class="form-check-input" type="radio"
+                                        name="parental_myopia" value="None"
+                                        id="parental_myopia_none"><span>None</span></label>
+                                <label class="choice-chip"><input class="form-check-input" type="radio"
+                                        name="parental_myopia" value="Father"
+                                        id="parental_myopia_father"><span>Father</span></label>
+                                <label class="choice-chip"><input class="form-check-input" type="radio"
+                                        name="parental_myopia" value="Mother"
+                                        id="parental_myopia_mother"><span>Mother</span></label>
+                                <label class="choice-chip"><input class="form-check-input" type="radio"
+                                        name="parental_myopia" value="Both"
+                                        id="parental_myopia_both"><span>Both</span></label>
                             </div>
                         </div>
                         <div class="input-card">
@@ -401,23 +581,32 @@
                 <div class="accordion-body bg-white p-4">
                     <div class="row g-4">
                         <div class="col-md-6"><label class="form-label" for="outdoor_time">Time of Daily
-                                Outdoor Activity</label><input type="time" class="form-control" name="outdoor_time" id="outdoor_time">
+                                Outdoor Activity</label><input type="time" class="form-control" name="outdoor_time"
+                                id="outdoor_time">
                         </div>
                         <div class="col-md-6">
                             <label class="form-label d-block" for="outdoor_duration">Average daily duration of
                                 outdoor activities</label>
                             <div class="choice-row">
                                 <div class="form-check">
-                                    <input type="radio" name="outdoor_duration" value="<1 hr" class="form-check-input" id="outdoor_duration_1"><label class="form-check-label" for="outdoor_duration_1">&lt;1 hr</label>
+                                    <input type="radio" name="outdoor_duration" value="<1 hr" class="form-check-input"
+                                        id="outdoor_duration_1"><label class="form-check-label"
+                                        for="outdoor_duration_1">&lt;1 hr</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="outdoor_duration" value="1-2 hrs" class="form-check-input" id="outdoor_duration_2"><label class="form-check-label" for="outdoor_duration_2">1-2 hrs</label>
+                                    <input type="radio" name="outdoor_duration" value="1-2 hrs" class="form-check-input"
+                                        id="outdoor_duration_2"><label class="form-check-label"
+                                        for="outdoor_duration_2">1-2 hrs</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="outdoor_duration" value="2-4 hrs" class="form-check-input" id="outdoor_duration_3"><label class="form-check-label" for="outdoor_duration_3">2-4 hrs</label>
+                                    <input type="radio" name="outdoor_duration" value="2-4 hrs" class="form-check-input"
+                                        id="outdoor_duration_3"><label class="form-check-label"
+                                        for="outdoor_duration_3">2-4 hrs</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="outdoor_duration" value=">4 hrs" class="form-check-input" id="outdoor_duration_4"><label class="form-check-label" for="outdoor_duration_4">&gt;4 hrs</label>
+                                    <input type="radio" name="outdoor_duration" value=">4 hrs" class="form-check-input"
+                                        id="outdoor_duration_4"><label class="form-check-label"
+                                        for="outdoor_duration_4">&gt;4 hrs</label>
                                 </div>
                             </div>
                         </div>
@@ -426,16 +615,24 @@
                                 duration</label>
                             <div class="choice-row">
                                 <div class="form-check">
-                                    <input type="radio" name="sun_exposure" value="<15 min" class="form-check-input" id="sun_exposure_1"><label class="form-check-label" for="sun_exposure_1">&lt;15 min</label>
+                                    <input type="radio" name="sun_exposure" value="<15 min" class="form-check-input"
+                                        id="sun_exposure_1"><label class="form-check-label" for="sun_exposure_1">&lt;15
+                                        min</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="sun_exposure" value="15-30 min" class="form-check-input" id="sun_exposure_2"><label class="form-check-label" for="sun_exposure_2">15-30 min</label>
+                                    <input type="radio" name="sun_exposure" value="15-30 min" class="form-check-input"
+                                        id="sun_exposure_2"><label class="form-check-label" for="sun_exposure_2">15-30
+                                        min</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="sun_exposure" value="30-60 min" class="form-check-input" id="sun_exposure_3"><label class="form-check-label" for="sun_exposure_3">30-60 min</label>
+                                    <input type="radio" name="sun_exposure" value="30-60 min" class="form-check-input"
+                                        id="sun_exposure_3"><label class="form-check-label" for="sun_exposure_3">30-60
+                                        min</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="sun_exposure" value=">1 hr" class="form-check-input" id="sun_exposure_4"><label class="form-check-label" for="sun_exposure_4">&gt;1 hr</label>
+                                    <input type="radio" name="sun_exposure" value=">1 hr" class="form-check-input"
+                                        id="sun_exposure_4"><label class="form-check-label" for="sun_exposure_4">&gt;1
+                                        hr</label>
                                 </div>
                             </div>
                         </div>
@@ -444,16 +641,24 @@
                                 (reading, writing, studying) per day</label>
                             <div class="choice-row">
                                 <div class="form-check">
-                                    <input type="radio" name="near_work_hours" value="<2 hrs" class="form-check-input" id="near_work_1"><label class="form-check-label" for="near_work_1">&lt;2 hrs</label>
+                                    <input type="radio" name="near_work_hours" value="<2 hrs" class="form-check-input"
+                                        id="near_work_1"><label class="form-check-label" for="near_work_1">&lt;2
+                                        hrs</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="near_work_hours" value="2-4 hrs" class="form-check-input" id="near_work_2"><label class="form-check-label" for="near_work_2">2-4 hrs</label>
+                                    <input type="radio" name="near_work_hours" value="2-4 hrs" class="form-check-input"
+                                        id="near_work_2"><label class="form-check-label" for="near_work_2">2-4
+                                        hrs</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="near_work_hours" value="4-6 hrs" class="form-check-input" id="near_work_3"><label class="form-check-label" for="near_work_3">4-6 hrs</label>
+                                    <input type="radio" name="near_work_hours" value="4-6 hrs" class="form-check-input"
+                                        id="near_work_3"><label class="form-check-label" for="near_work_3">4-6
+                                        hrs</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="near_work_hours" value=">6 hrs" class="form-check-input" id="near_work_4"><label class="form-check-label" for="near_work_4">&gt;6 hrs</label>
+                                    <input type="radio" name="near_work_hours" value=">6 hrs" class="form-check-input"
+                                        id="near_work_4"><label class="form-check-label" for="near_work_4">&gt;6
+                                        hrs</label>
                                 </div>
                             </div>
                         </div>
@@ -462,16 +667,24 @@
                                 (TV/Tablet/Mobile/Computer)</label>
                             <div class="choice-row">
                                 <div class="form-check">
-                                    <input type="radio" name="screen_time" value="<1 hr" class="form-check-input" id="screen_time_1"><label class="form-check-label" for="screen_time_1">&lt;1 hr</label>
+                                    <input type="radio" name="screen_time" value="<1 hr" class="form-check-input"
+                                        id="screen_time_1"><label class="form-check-label" for="screen_time_1">&lt;1
+                                        hr</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="screen_time" value="1-3 hrs" class="form-check-input" id="screen_time_2"><label class="form-check-label" for="screen_time_2">1-3 hrs</label>
+                                    <input type="radio" name="screen_time" value="1-3 hrs" class="form-check-input"
+                                        id="screen_time_2"><label class="form-check-label" for="screen_time_2">1-3
+                                        hrs</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="screen_time" value="3-5 hrs" class="form-check-input" id="screen_time_3"><label class="form-check-label" for="screen_time_3">3-5 hrs</label>
+                                    <input type="radio" name="screen_time" value="3-5 hrs" class="form-check-input"
+                                        id="screen_time_3"><label class="form-check-label" for="screen_time_3">3-5
+                                        hrs</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="screen_time" value=">5 hrs" class="form-check-input" id="screen_time_4"><label class="form-check-label" for="screen_time_4">&gt;5 hrs</label>
+                                    <input type="radio" name="screen_time" value=">5 hrs" class="form-check-input"
+                                        id="screen_time_4"><label class="form-check-label" for="screen_time_4">&gt;5
+                                        hrs</label>
                                 </div>
                             </div>
                         </div>
@@ -480,16 +693,23 @@
                                 online activity</label>
                             <div class="choice-row">
                                 <div class="form-check">
-                                    <input type="radio" name="primary_device" value="TV" class="form-check-input" id="device_tv"><label class="form-check-label" for="device_tv">TV</label>
+                                    <input type="radio" name="primary_device" value="TV" class="form-check-input"
+                                        id="device_tv"><label class="form-check-label" for="device_tv">TV</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="primary_device" value="Tablet" class="form-check-input" id="device_tablet"><label class="form-check-label" for="device_tablet">Tablet</label>
+                                    <input type="radio" name="primary_device" value="Tablet" class="form-check-input"
+                                        id="device_tablet"><label class="form-check-label"
+                                        for="device_tablet">Tablet</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="primary_device" value="Mobile" class="form-check-input" id="device_mobile"><label class="form-check-label" for="device_mobile">Mobile</label>
+                                    <input type="radio" name="primary_device" value="Mobile" class="form-check-input"
+                                        id="device_mobile"><label class="form-check-label"
+                                        for="device_mobile">Mobile</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="primary_device" value="Laptop/Desktop" class="form-check-input" id="device_desktop"><label class="form-check-label" for="device_desktop">Laptop/Desktop</label>
+                                    <input type="radio" name="primary_device" value="Laptop/Desktop"
+                                        class="form-check-input" id="device_desktop"><label class="form-check-label"
+                                        for="device_desktop">Laptop/Desktop</label>
                                 </div>
                             </div>
                         </div>
@@ -498,13 +718,19 @@
                                 (approximate)</label>
                             <div class="choice-row">
                                 <div class="form-check">
-                                    <input type="radio" name="reading_distance" value="<20 cm" class="form-check-input" id="distance_1"><label class="form-check-label" for="distance_1">&lt;20 cm</label>
+                                    <input type="radio" name="reading_distance" value="<20 cm" class="form-check-input"
+                                        id="distance_1"><label class="form-check-label" for="distance_1">&lt;20
+                                        cm</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="reading_distance" value="20-30 cm" class="form-check-input" id="distance_2"><label class="form-check-label" for="distance_2">20-30 cm</label>
+                                    <input type="radio" name="reading_distance" value="20-30 cm"
+                                        class="form-check-input" id="distance_2"><label class="form-check-label"
+                                        for="distance_2">20-30 cm</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="reading_distance" value=">30 cm" class="form-check-input" id="distance_3"><label class="form-check-label" for="distance_3">&gt;30 cm</label>
+                                    <input type="radio" name="reading_distance" value=">30 cm" class="form-check-input"
+                                        id="distance_3"><label class="form-check-label" for="distance_3">&gt;30
+                                        cm</label>
                                 </div>
                             </div>
                         </div>
@@ -513,13 +739,19 @@
                                 (distance/height)</label>
                             <div class="choice-row">
                                 <div class="form-check">
-                                    <input type="radio" name="viewing_posture_ratio" value="Low" class="form-check-input" id="posture_low"><label class="form-check-label" for="posture_low">Low</label>
+                                    <input type="radio" name="viewing_posture_ratio" value="Low"
+                                        class="form-check-input" id="posture_low"><label class="form-check-label"
+                                        for="posture_low">Low</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="viewing_posture_ratio" value="High" class="form-check-input" id="posture_high"><label class="form-check-label" for="posture_high">High</label>
+                                    <input type="radio" name="viewing_posture_ratio" value="High"
+                                        class="form-check-input" id="posture_high"><label class="form-check-label"
+                                        for="posture_high">High</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="viewing_posture_ratio" value="Optimum" class="form-check-input" id="posture_optimum"><label class="form-check-label" for="posture_optimum">Optimum</label>
+                                    <input type="radio" name="viewing_posture_ratio" value="Optimum"
+                                        class="form-check-input" id="posture_optimum"><label class="form-check-label"
+                                        for="posture_optimum">Optimum</label>
                                 </div>
                             </div>
                         </div>
@@ -527,13 +759,17 @@
                             <label class="form-label d-block" for="dietary_habit">Dietary habits</label>
                             <div class="choice-row">
                                 <div class="form-check"><input type="checkbox" name="dietary_habit" value="Balanced"
-                                        class="form-check-input" id="diet_balanced"><label class="form-check-label" for="diet_balanced">Balanced</label></div>
+                                        class="form-check-input" id="diet_balanced"><label class="form-check-label"
+                                        for="diet_balanced">Balanced</label></div>
                                 <div class="form-check"><input type="checkbox" name="dietary_habit"
-                                        value="Junk food-dominant" class="form-check-input" id="diet_junk"><label class="form-check-label" for="diet_junk">Junk food-dominant</label></div>
+                                        value="Junk food-dominant" class="form-check-input" id="diet_junk"><label
+                                        class="form-check-label" for="diet_junk">Junk food-dominant</label></div>
                                 <div class="form-check"><input type="checkbox" name="dietary_habit" value="Vegetarian"
-                                        class="form-check-input" id="diet_veg"><label class="form-check-label" for="diet_veg">Vegetarian</label></div>
+                                        class="form-check-input" id="diet_veg"><label class="form-check-label"
+                                        for="diet_veg">Vegetarian</label></div>
                                 <div class="form-check"><input type="checkbox" name="dietary_habit"
-                                        value="Non-vegetarian" class="form-check-input" id="diet_nonveg"><label class="form-check-label" for="diet_nonveg">Non-vegetarian</label></div>
+                                        value="Non-vegetarian" class="form-check-input" id="diet_nonveg"><label
+                                        class="form-check-label" for="diet_nonveg">Non-vegetarian</label></div>
                                 <div class="form-check d-flex align-items-center gap-2" for="dietary_other_check">
                                     <input type="checkbox" name="dietary_habit" value="Other" class="form-check-input"
                                         id="dietary_other_check"> Other:
@@ -547,16 +783,20 @@
                                 night</label>
                             <div class="choice-row">
                                 <div class="form-check">
-                                    <input type="radio" name="sleep_duration" value="<6 hrs" class="form-check-input" id="sleep_1"><label class="form-check-label" for="sleep_1">&lt;6 hrs</label>
+                                    <input type="radio" name="sleep_duration" value="<6 hrs" class="form-check-input"
+                                        id="sleep_1"><label class="form-check-label" for="sleep_1">&lt;6 hrs</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="sleep_duration" value="6-7 hrs" class="form-check-input" id="sleep_2"><label class="form-check-label" for="sleep_2">6-7 hrs</label>
+                                    <input type="radio" name="sleep_duration" value="6-7 hrs" class="form-check-input"
+                                        id="sleep_2"><label class="form-check-label" for="sleep_2">6-7 hrs</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="sleep_duration" value="7-8 hrs" class="form-check-input" id="sleep_3"><label class="form-check-label" for="sleep_3">7-8 hrs</label>
+                                    <input type="radio" name="sleep_duration" value="7-8 hrs" class="form-check-input"
+                                        id="sleep_3"><label class="form-check-label" for="sleep_3">7-8 hrs</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="sleep_duration" value=">8 hrs" class="form-check-input" id="sleep_4"><label class="form-check-label" for="sleep_4">&gt;8 hrs</label>
+                                    <input type="radio" name="sleep_duration" value=">8 hrs" class="form-check-input"
+                                        id="sleep_4"><label class="form-check-label" for="sleep_4">&gt;8 hrs</label>
                                 </div>
                             </div>
                         </div>
@@ -564,16 +804,22 @@
                             <label class="form-label d-block" for="usual_bedtime">Usual bedtime</label>
                             <div class="choice-row">
                                 <div class="form-check">
-                                    <input type="radio" name="usual_bedtime" value="Before 9 PM" class="form-check-input" id="bedtime_1"><label class="form-check-label" for="bedtime_1">Before 9 PM</label>
+                                    <input type="radio" name="usual_bedtime" value="Before 9 PM"
+                                        class="form-check-input" id="bedtime_1"><label class="form-check-label"
+                                        for="bedtime_1">Before 9 PM</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="usual_bedtime" value="9-10 PM" class="form-check-input" id="bedtime_2"><label class="form-check-label" for="bedtime_2">9-10 PM</label>
+                                    <input type="radio" name="usual_bedtime" value="9-10 PM" class="form-check-input"
+                                        id="bedtime_2"><label class="form-check-label" for="bedtime_2">9-10 PM</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="usual_bedtime" value="10-11 PM" class="form-check-input" id="bedtime_3"><label class="form-check-label" for="bedtime_3">10-11 PM</label>
+                                    <input type="radio" name="usual_bedtime" value="10-11 PM" class="form-check-input"
+                                        id="bedtime_3"><label class="form-check-label" for="bedtime_3">10-11 PM</label>
                                 </div>
                                 <div class="form-check">
-                                    <input type="radio" name="usual_bedtime" value="After 11 PM" class="form-check-input" id="bedtime_4"><label class="form-check-label" for="bedtime_4">After 11 PM</label>
+                                    <input type="radio" name="usual_bedtime" value="After 11 PM"
+                                        class="form-check-input" id="bedtime_4"><label class="form-check-label"
+                                        for="bedtime_4">After 11 PM</label>
                                 </div>
                             </div>
                         </div>
@@ -581,7 +827,6 @@
                 </div>
             </div>
         </div>
-    </div>
     <!-- Section C -->
     <div class="accordion-item">
         <h2 class="accordion-header" id="headingC">
@@ -605,10 +850,12 @@
                         <label class="form-label d-block" for="school_type">School Type</label>
                         <div class="d-flex gap-4 pt-2">
                             <div class="form-check">
-                                <input type="radio" name="school_type" value="Urban" class="form-check-input" id="school_urban"><label class="form-check-label" for="school_urban">Urban</label>
+                                <input type="radio" name="school_type" value="Urban" class="form-check-input"
+                                    id="school_urban"><label class="form-check-label" for="school_urban">Urban</label>
                             </div>
                             <div class="form-check">
-                                <input type="radio" name="school_type" value="Rural" class="form-check-input" id="school_rural"><label class="form-check-label" for="school_rural">Rural</label>
+                                <input type="radio" name="school_type" value="Rural" class="form-check-input"
+                                    id="school_rural"><label class="form-check-label" for="school_rural">Rural</label>
                             </div>
                         </div>
                     </div>
@@ -616,13 +863,19 @@
                         <label class="form-label d-block" for="classroom_strength">Classroom strength</label>
                         <div class="choice-row">
                             <div class="form-check">
-                                <input type="radio" name="classroom_strength" value="Small (<30)" class="form-check-input" id="class_small"><label class="form-check-label" for="class_small">Small (&lt;30)</label>
+                                <input type="radio" name="classroom_strength" value="Small (<30)"
+                                    class="form-check-input" id="class_small"><label class="form-check-label"
+                                    for="class_small">Small (&lt;30)</label>
                             </div>
                             <div class="form-check">
-                                <input type="radio" name="classroom_strength" value="Moderate (30-50)" class="form-check-input" id="class_mod"><label class="form-check-label" for="class_mod">Moderate (30-50)</label>
+                                <input type="radio" name="classroom_strength" value="Moderate (30-50)"
+                                    class="form-check-input" id="class_mod"><label class="form-check-label"
+                                    for="class_mod">Moderate (30-50)</label>
                             </div>
                             <div class="form-check">
-                                <input type="radio" name="classroom_strength" value="High (>50)" class="form-check-input" id="class_high"><label class="form-check-label" for="class_high">High (&gt;50)</label>
+                                <input type="radio" name="classroom_strength" value="High (>50)"
+                                    class="form-check-input" id="class_high"><label class="form-check-label"
+                                    for="class_high">High (&gt;50)</label>
                             </div>
                         </div>
                     </div>
@@ -631,13 +884,16 @@
                             classroom</label>
                         <div class="choice-row">
                             <div class="form-check">
-                                <input type="radio" name="seating_position" value="Front" class="form-check-input" id="seat_front"><label class="form-check-label" for="seat_front">Front</label>
+                                <input type="radio" name="seating_position" value="Front" class="form-check-input"
+                                    id="seat_front"><label class="form-check-label" for="seat_front">Front</label>
                             </div>
                             <div class="form-check">
-                                <input type="radio" name="seating_position" value="Middle" class="form-check-input" id="seat_middle"><label class="form-check-label" for="seat_middle">Middle</label>
+                                <input type="radio" name="seating_position" value="Middle" class="form-check-input"
+                                    id="seat_middle"><label class="form-check-label" for="seat_middle">Middle</label>
                             </div>
                             <div class="form-check">
-                                <input type="radio" name="seating_position" value="Back" class="form-check-input" id="seat_back"><label class="form-check-label" for="seat_back">Back</label>
+                                <input type="radio" name="seating_position" value="Back" class="form-check-input"
+                                    id="seat_back"><label class="form-check-label" for="seat_back">Back</label>
                             </div>
                         </div>
                     </div>
@@ -645,10 +901,14 @@
                         <label class="form-label d-block" for="teaching_methodology">Teaching methodology</label>
                         <div class="choice-row">
                             <div class="form-check">
-                                <input type="radio" name="teaching_methodology" value="Digital" class="form-check-input" id="teach_digital"><label class="form-check-label" for="teach_digital">Digital (projectors/screens)</label>
+                                <input type="radio" name="teaching_methodology" value="Digital" class="form-check-input"
+                                    id="teach_digital"><label class="form-check-label" for="teach_digital">Digital
+                                    (projectors/screens)</label>
                             </div>
                             <div class="form-check">
-                                <input type="radio" name="teaching_methodology" value="Traditional" class="form-check-input" id="teach_trad"><label class="form-check-label" for="teach_trad">Traditional (blackboard/books)</label>
+                                <input type="radio" name="teaching_methodology" value="Traditional"
+                                    class="form-check-input" id="teach_trad"><label class="form-check-label"
+                                    for="teach_trad">Traditional (blackboard/books)</label>
                             </div>
                         </div>
                     </div>
@@ -657,13 +917,16 @@
                             area</label>
                         <div class="choice-row">
                             <div class="form-check">
-                                <input type="radio" name="lighting" value="Dim" class="form-check-input" id="light_dim"><label class="form-check-label" for="light_dim">Dim</label>
+                                <input type="radio" name="lighting" value="Dim" class="form-check-input"
+                                    id="light_dim"><label class="form-check-label" for="light_dim">Dim</label>
                             </div>
                             <div class="form-check">
-                                <input type="radio" name="lighting" value="Adequate" class="form-check-input" id="light_adeq"><label class="form-check-label" for="light_adeq">Adequate</label>
+                                <input type="radio" name="lighting" value="Adequate" class="form-check-input"
+                                    id="light_adeq"><label class="form-check-label" for="light_adeq">Adequate</label>
                             </div>
                             <div class="form-check">
-                                <input type="radio" name="lighting" value="Bright" class="form-check-input" id="light_bright"><label class="form-check-label" for="light_bright">Bright</label>
+                                <input type="radio" name="lighting" value="Bright" class="form-check-input"
+                                    id="light_bright"><label class="form-check-label" for="light_bright">Bright</label>
                             </div>
                         </div>
                     </div>
@@ -672,11 +935,14 @@
                             area</label>
                         <div class="choice-row">
                             <div class="form-check"><input type="radio" name="sunlight_source"
-                                    value="Natural window sunlight" class="form-check-input" id="sun_natural"><label class="form-check-label" for="sun_natural">Natural window sunlight</label></div>
+                                    value="Natural window sunlight" class="form-check-input" id="sun_natural"><label
+                                    class="form-check-label" for="sun_natural">Natural window sunlight</label></div>
                             <div class="form-check"><input type="radio" name="sunlight_source"
-                                    value="Artificial light only" class="form-check-input" id="sun_art"><label class="form-check-label" for="sun_art">Artificial light only</label></div>
+                                    value="Artificial light only" class="form-check-input" id="sun_art"><label
+                                    class="form-check-label" for="sun_art">Artificial light only</label></div>
                             <div class="form-check"><input type="radio" name="sunlight_source"
-                                    value="Combination of both" class="form-check-input" id="sun_combo"><label class="form-check-label" for="sun_combo">Combination of both</label></div>
+                                    value="Combination of both" class="form-check-input" id="sun_combo"><label
+                                    class="form-check-label" for="sun_combo">Combination of both</label></div>
                         </div>
                     </div>
                 </div>
@@ -706,10 +972,12 @@
                             with myopia earlier?</label>
                         <div class="choice-row">
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="diagnosed_earlier" value="true" id="diag_yes"><label class="form-check-label" for="diag_yes">Yes</label>
+                                <input class="form-check-input" type="radio" name="diagnosed_earlier" value="true"
+                                    id="diag_yes"><label class="form-check-label" for="diag_yes">Yes</label>
                             </div>
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="diagnosed_earlier" value="false" id="diag_no"><label class="form-check-label" for="diag_no">No</label>
+                                <input class="form-check-input" type="radio" name="diagnosed_earlier" value="false"
+                                    id="diag_no"><label class="form-check-label" for="diag_no">No</label>
                             </div>
                         </div>
                     </div>
@@ -723,14 +991,19 @@
                                 <input type="number" class="form-control" name="age_at_diagnosis" id="age_at_diagnosis">
                             </div>
                             <div class="col-md-6">
-                                <label class="form-label d-block" for="power_changed_last_3yrs">Has there been a change in
+                                <label class="form-label d-block" for="power_changed_last_3yrs">Has there been a change
+                                    in
                                     spectacle power in the last 3 years?</label>
                                 <div class="choice-row">
                                     <div class="form-check">
-                                        <input class="form-check-input" type="radio" name="power_changed_last_3yrs" value="true" id="power_change_yes"><label class="form-check-label" for="power_change_yes">Yes</label>
+                                        <input class="form-check-input" type="radio" name="power_changed_last_3yrs"
+                                            value="true" id="power_change_yes"><label class="form-check-label"
+                                            for="power_change_yes">Yes</label>
                                     </div>
                                     <div class="form-check">
-                                        <input class="form-check-input" type="radio" name="power_changed_last_3yrs" value="false" id="power_change_no"><label class="form-check-label" for="power_change_no">No</label>
+                                        <input class="form-check-input" type="radio" name="power_changed_last_3yrs"
+                                            value="false" id="power_change_no"><label class="form-check-label"
+                                            for="power_change_no">No</label>
                                     </div>
                                 </div>
                             </div>
@@ -739,13 +1012,19 @@
                                     wear</label>
                                 <div class="choice-row">
                                     <div class="form-check">
-                                        <input class="form-check-input" type="radio" name="compliance" value="Always" id="comp_always"><label class="form-check-label" for="comp_always">Always</label>
+                                        <input class="form-check-input" type="radio" name="compliance" value="Always"
+                                            id="comp_always"><label class="form-check-label"
+                                            for="comp_always">Always</label>
                                     </div>
                                     <div class="form-check">
-                                        <input class="form-check-input" type="radio" name="compliance" value="Sometimes" id="comp_sometimes"><label class="form-check-label" for="comp_sometimes">Sometimes</label>
+                                        <input class="form-check-input" type="radio" name="compliance" value="Sometimes"
+                                            id="comp_sometimes"><label class="form-check-label"
+                                            for="comp_sometimes">Sometimes</label>
                                     </div>
                                     <div class="form-check">
-                                        <input class="form-check-input" type="radio" name="compliance" value="Rarely" id="comp_rarely"><label class="form-check-label" for="comp_rarely">Rarely</label>
+                                        <input class="form-check-input" type="radio" name="compliance" value="Rarely"
+                                            id="comp_rarely"><label class="form-check-label"
+                                            for="comp_rarely">Rarely</label>
                                     </div>
                                 </div>
                             </div>
@@ -759,10 +1038,10 @@
                                         <div class="input-group">
                                             <span class="input-group-text">RE</span>
                                             <input type="text" class="form-control" name="previous_re"
-                                                placeholder="Sphere/Cyl" id="previous_re">
+                                                placeholder="Sphere/Cyl" id="previous_re" aria-label="Previous Prescription Power Right Eye">
                                             <span class="input-group-text">LE</span>
                                             <input type="text" class="form-control" name="previous_le"
-                                                placeholder="Sphere/Cyl">
+                                                placeholder="Sphere/Cyl" id="previous_le" aria-label="Previous Prescription Power Left Eye">
                                         </div>
                                     </div>
                                     <div class="col-md-6">
@@ -771,10 +1050,10 @@
                                         <div class="input-group">
                                             <span class="input-group-text">RE</span>
                                             <input type="text" class="form-control" name="current_re"
-                                                placeholder="Sphere/Cyl" id="current_re">
+                                                placeholder="Sphere/Cyl" id="current_re" aria-label="Current Prescription Power Right Eye">
                                             <span class="input-group-text">LE</span>
                                             <input type="text" class="form-control" name="current_le"
-                                                placeholder="Sphere/Cyl">
+                                                placeholder="Sphere/Cyl" id="current_le" aria-label="Current Prescription Power Left Eye">
                                         </div>
                                     </div>
                                 </div>
@@ -808,10 +1087,12 @@
                             area</label>
                         <div class="choice-row">
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="access_to_vision_care" value="true" id="access_yes"><label class="form-check-label" for="access_yes">Yes</label>
+                                <input class="form-check-input" type="radio" name="access_to_vision_care" value="true"
+                                    id="access_yes"><label class="form-check-label" for="access_yes">Yes</label>
                             </div>
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="access_to_vision_care" value="false" id="access_no"><label class="form-check-label" for="access_no">No</label>
+                                <input class="form-check-input" type="radio" name="access_to_vision_care" value="false"
+                                    id="access_no"><label class="form-check-label" for="access_no">No</label>
                             </div>
                         </div>
                     </div>
@@ -820,26 +1101,35 @@
                             of eye strain (blurring, headache, watering)?</label>
                         <div class="choice-row">
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="aware_eye_strain" value="true" id="aware_yes"><label class="form-check-label" for="aware_yes">Yes</label>
+                                <input class="form-check-input" type="radio" name="aware_eye_strain" value="true"
+                                    id="aware_yes"><label class="form-check-label" for="aware_yes">Yes</label>
                             </div>
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="aware_eye_strain" value="false" id="aware_no"><label class="form-check-label" for="aware_no">No</label>
+                                <input class="form-check-input" type="radio" name="aware_eye_strain" value="false"
+                                    id="aware_no"><label class="form-check-label" for="aware_no">No</label>
                             </div>
                         </div>
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label d-block" for="follows_preventive_measures">Does the student follow preventive
+                        <label class="form-label d-block" for="follows_preventive_measures">Does the student follow
+                            preventive
                             measures (e.g., outdoor play, screen breaks, proper reading
                             posture)?</label>
                         <div class="choice-row">
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="follows_preventive_measures" value="Always" id="follow_always"><label class="form-check-label" for="follow_always">Always</label>
+                                <input class="form-check-input" type="radio" name="follows_preventive_measures"
+                                    value="Always" id="follow_always"><label class="form-check-label"
+                                    for="follow_always">Always</label>
                             </div>
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="follows_preventive_measures" value="Sometimes" id="follow_sometimes"><label class="form-check-label" for="follow_sometimes">Sometimes</label>
+                                <input class="form-check-input" type="radio" name="follows_preventive_measures"
+                                    value="Sometimes" id="follow_sometimes"><label class="form-check-label"
+                                    for="follow_sometimes">Sometimes</label>
                             </div>
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="follows_preventive_measures" value="Never" id="follow_never"><label class="form-check-label" for="follow_never">Never</label>
+                                <input class="form-check-input" type="radio" name="follows_preventive_measures"
+                                    value="Never" id="follow_never"><label class="form-check-label"
+                                    for="follow_never">Never</label>
                             </div>
                         </div>
                     </div>
@@ -848,16 +1138,24 @@
                             any)</label>
                         <div class="choice-row">
                             <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="source_of_awareness" value="School campaign" id="source_school"><label class="form-check-label" for="source_school">School campaign</label>
+                                <input class="form-check-input" type="checkbox" name="source_of_awareness"
+                                    value="School campaign" id="source_school"><label class="form-check-label"
+                                    for="source_school">School campaign</label>
                             </div>
                             <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="source_of_awareness" value="Family" id="source_family"><label class="form-check-label" for="source_family">Family</label>
+                                <input class="form-check-input" type="checkbox" name="source_of_awareness"
+                                    value="Family" id="source_family"><label class="form-check-label"
+                                    for="source_family">Family</label>
                             </div>
                             <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="source_of_awareness" value="Doctor" id="source_doctor"><label class="form-check-label" for="source_doctor">Doctor</label>
+                                <input class="form-check-input" type="checkbox" name="source_of_awareness"
+                                    value="Doctor" id="source_doctor"><label class="form-check-label"
+                                    for="source_doctor">Doctor</label>
                             </div>
                             <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="source_of_awareness" value="Internet/Media" id="source_media"><label class="form-check-label" for="source_media">Internet/Media</label>
+                                <input class="form-check-input" type="checkbox" name="source_of_awareness"
+                                    value="Internet/Media" id="source_media"><label class="form-check-label"
+                                    for="source_media">Internet/Media</label>
                             </div>
                             <div class="form-check d-flex align-items-center gap-2">
                                 <input type="checkbox" name="source_of_awareness" value="Other" class="form-check-input"
@@ -895,9 +1193,11 @@
                                 class="text-danger">*</span></label>
                         <div class="input-group">
                             <span class="input-group-text">RE</span>
-                            <input type="text" class="form-control" name="ucva_re" required id="ucva_re">
+                            <input type="text" class="form-control" name="ucva_re" required id="ucva_re"
+                                aria-label="Uncorrected Visual Acuity Right Eye">
                             <span class="input-group-text">LE</span>
-                            <input type="text" class="form-control" name="ucva_le" required>
+                            <input type="text" class="form-control" name="ucva_le" required id="ucva_le"
+                                aria-label="Uncorrected Visual Acuity Left Eye">
                         </div>
                     </div>
                     <div class="col-md-6">
@@ -905,9 +1205,9 @@
                             (BCVA)</label>
                         <div class="input-group">
                             <span class="input-group-text">RE</span>
-                            <input type="text" class="form-control" name="bcva_re" required id="bcva_re">
+                            <input type="text" class="form-control" name="bcva_re" required id="bcva_re" aria-label="Best Corrected Visual Acuity Right Eye">
                             <span class="input-group-text">LE</span>
-                            <input type="text" class="form-control" name="bcva_le" required>
+                            <input type="text" class="form-control" name="bcva_le" required id="bcva_le" aria-label="Best Corrected Visual Acuity Left Eye">
                         </div>
                     </div>
                     <div class="col-md-6">
@@ -915,45 +1215,46 @@
                             Equivalent) <span class="text-danger">*</span></label>
                         <div class="input-group">
                             <span class="input-group-text">RE</span>
-                            <input type="number" step="0.01" class="form-control" name="cyclo_re" id="cyclo_re">
+                            <input type="number" step="0.01" class="form-control" name="cyclo_re" id="cyclo_re" aria-label="Cycloplegic Auto-refraction Right Eye">
                             <span class="input-group-text">LE</span>
-                            <input type="number" step="0.01" class="form-control" name="cyclo_le">
+                            <input type="number" step="0.01" class="form-control" name="cyclo_le" id="cyclo_le" aria-label="Cycloplegic Auto-refraction Left Eye">
                         </div>
                     </div>
                     <div class="col-md-6">
                         <label class="form-label" for="sphere_re">Spherical Power</label>
                         <div class="input-group">
                             <span class="input-group-text">RE</span>
-                            <input type="number" step="0.25" class="form-control" name="sphere_re" id="sphere_re">
+                            <input type="number" step="0.25" class="form-control" name="sphere_re" id="sphere_re" aria-label="Spherical Power Right Eye">
                             <span class="input-group-text">LE</span>
-                            <input type="number" step="0.25" class="form-control" name="sphere_le">
+                            <input type="number" step="0.25" class="form-control" name="sphere_le" id="sphere_le" aria-label="Spherical Power Left Eye">
                         </div>
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label" for="al_re">Axial Length (mm) <span class="text-danger">*</span></label>
+                        <label class="form-label" for="al_re">Axial Length (mm) <span
+                                class="text-danger">*</span></label>
                         <div class="input-group">
                             <span class="input-group-text">RE</span>
-                            <input type="number" step="0.01" class="form-control" name="al_re" id="al_re">
+                            <input type="number" step="0.01" class="form-control" name="al_re" id="al_re" aria-label="Axial Length Right Eye">
                             <span class="input-group-text">LE</span>
-                            <input type="number" step="0.01" class="form-control" name="al_le">
+                            <input type="number" step="0.01" class="form-control" name="al_le" id="al_le" aria-label="Axial Length Left Eye">
                         </div>
                     </div>
                     <div class="col-md-6">
                         <label class="form-label" for="k_re">Corneal Curvature (K readings)</label>
                         <div class="input-group">
                             <span class="input-group-text">RE</span>
-                            <input type="number" step="0.01" class="form-control" name="k_re" id="k_re">
+                            <input type="number" step="0.01" class="form-control" name="k_re" id="k_re" aria-label="Corneal Curvature Right Eye">
                             <span class="input-group-text">LE</span>
-                            <input type="number" step="0.01" class="form-control" name="k_le">
+                            <input type="number" step="0.01" class="form-control" name="k_le" id="k_le" aria-label="Corneal Curvature Left Eye">
                         </div>
                     </div>
                     <div class="col-md-6">
                         <label class="form-label" for="cct_re">Central Corneal Thickness (um)</label>
                         <div class="input-group">
                             <span class="input-group-text">RE</span>
-                            <input type="number" step="1" class="form-control" name="cct_re" id="cct_re">
+                            <input type="number" step="1" class="form-control" name="cct_re" id="cct_re" aria-label="Central Corneal Thickness Right Eye">
                             <span class="input-group-text">LE</span>
-                            <input type="number" step="1" class="form-control" name="cct_le">
+                            <input type="number" step="1" class="form-control" name="cct_le" id="cct_le" aria-label="Central Corneal Thickness Left Eye">
                         </div>
                     </div>
                     <div class="col-md-6">
@@ -961,9 +1262,11 @@
                             light)</label>
                         <div class="input-group">
                             <span class="input-group-text">RE</span>
-                            <input type="text" class="form-control" name="ant_seg_re" placeholder="e.g. Normal" id="ant_seg_re">
+                            <input type="text" class="form-control" name="ant_seg_re" placeholder="e.g. Normal"
+                                id="ant_seg_re" aria-label="Anterior Segment Findings Right Eye">
                             <span class="input-group-text">LE</span>
-                            <input type="text" class="form-control" name="ant_seg_le" placeholder="e.g. Normal">
+                            <input type="text" class="form-control" name="ant_seg_le" placeholder="e.g. Normal"
+                                id="ant_seg_le" aria-label="Anterior Segment Findings Left Eye">
                         </div>
                     </div>
                     <div class="col-md-6">
@@ -971,15 +1274,17 @@
                             amblyopia/strabismus</label>
                         <div class="choice-row">
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="amblyopia" value="true" id="amblyopia_yes"><label class="form-check-label" for="amblyopia_yes">Yes</label>
+                                <input class="form-check-input" type="radio" name="amblyopia" value="true"
+                                    id="amblyopia_yes"><label class="form-check-label" for="amblyopia_yes">Yes</label>
                             </div>
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="amblyopia" value="false" id="amblyopia_no"><label class="form-check-label" for="amblyopia_no">No</label>
+                                <input class="form-check-input" type="radio" name="amblyopia" value="false"
+                                    id="amblyopia_no"><label class="form-check-label" for="amblyopia_no">No</label>
                             </div>
                         </div>
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label" for="amblyopia_2">Fundus Examination Findings</label>
+                        <label class="form-label" for="fundus_re">Fundus Examination Findings</label>
                         <div class="card p-2 border-light bg-light">
                             <div class="mb-2">
                                 <label class="small text-muted fw-bold" for="fundus_re">Right Eye
@@ -1007,6 +1312,7 @@
             </div>
         </div>
     </div>
+    </div>
 
     <div id="formSubmitBtnContainer" class="mt-5">
         <div id="autoSaveIndicator" class="text-end text-muted small mb-2"
@@ -1019,5 +1325,3 @@
         </div>
     </div>
 </form>
-
-

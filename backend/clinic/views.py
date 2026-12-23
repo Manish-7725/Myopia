@@ -1,10 +1,11 @@
 from typing import Any
-from django.db.models import Max
+from django.db.models import Max, Exists, OuterRef
 from django.shortcuts import get_object_or_404
 from django.utils.timezone import localdate, localtime
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.response import Response
-from backend.core.filters import apply_common_filters, StandardResultsSetPagination
+from backend.core.filters import apply_common_filters, StandardResultsSetPagination, _parse_iso_date_param
 from backend.clinic.models import ClinicalVisit, FormQuestion, Student
 from backend.core.permissions import IsRegularUser
 from backend.core.serializers import StudentReadSerializer
@@ -22,7 +23,7 @@ from backend.core.serializers import BaselineVisitSerializer, FollowupVisitSeria
 
 
 @api_view(["GET"])
-@permission_classes([IsRegularUser])
+@permission_classes([IsAuthenticated])
 def user_students(request):
     students = Student.objects.annotate(
         latest_visit_date=Max('clinicalvisit__visit_date')
@@ -38,6 +39,24 @@ def user_students(request):
     school_filter = request.GET.get('school', '').strip()
     if school_filter:
         students = students.filter(school_name__icontains=school_filter)
+
+    # Filter by any clinical visit within [visit_from, visit_to] using an EXISTS subquery
+    # so multi-visit students are never duplicated, both bounds match the same visit row,
+    # and the annotated latest_visit_date (Max) stays accurate.
+    visit_from_raw = request.GET.get('visit_from', '').strip()
+    visit_to_raw = request.GET.get('visit_to', '').strip()
+    if visit_from_raw or visit_to_raw:
+        parsed_from = _parse_iso_date_param(visit_from_raw, 'visit_from') if visit_from_raw else None
+        parsed_to = _parse_iso_date_param(visit_to_raw, 'visit_to') if visit_to_raw else None
+        if parsed_from and parsed_to and parsed_from > parsed_to:
+            raise DRFValidationError({'visit_from': "'visit_from' cannot be after 'visit_to'."})
+
+        visit_qs = ClinicalVisit.objects.filter(student_id=OuterRef('pk'))
+        if parsed_from:
+            visit_qs = visit_qs.filter(visit_date__gte=parsed_from)
+        if parsed_to:
+            visit_qs = visit_qs.filter(visit_date__lte=parsed_to)
+        students = students.filter(Exists(visit_qs))
 
     paginator = StandardResultsSetPagination()
     result_page = paginator.paginate_queryset(students, request)
@@ -133,13 +152,15 @@ def user_followups(request):
     # Filter by status in DB to ensure pagination works correctly
     req_status = request.GET.get('status')
     if req_status:
-        s = req_status.lower()
-        if s == 'due':
-            visits = visits.filter(visit_date__gt=today)
+        s = req_status.strip().lower()
+        if s in ('due', 'scheduled', 'upcoming'):
+            visits = visits.filter(visit_date__gte=today)
         elif s == 'overdue':
-            visits = visits.filter(visit_date__lt=today)
+            visits = visits.filter(visit_date__lt=today).exclude(status__in=['validated', 'locked'])
         elif s == 'completed':
-            visits = visits.filter(visit_date=today)
+            visits = visits.filter(status__in=['submitted', 'validated', 'locked'])
+        else:
+            visits = visits.filter(status__iexact=s)
 
     paginator = StandardResultsSetPagination()
     page_results = paginator.paginate_queryset(visits, request)
@@ -149,24 +170,27 @@ def user_followups(request):
 
     data = []
     for v in page_results:
-        status = "Completed"
-        # Since ClinicalVisit records are created upon submission, they are by definition "Completed"
-        # unless explicitly marked otherwise (e.g. 'draft').
-        if v.status and v.status.lower() in ['draft', 'pending']:
-            status = "Draft"
+        if v.status and v.status.lower() in ('draft', 'pending'):
+            visit_status = "Draft"
+        elif v.visit_date and v.visit_date < today and v.status not in ('validated', 'locked'):
+            visit_status = "Overdue"
+        elif v.visit_date and v.visit_date >= today:
+            visit_status = "Due"
+        else:
+            visit_status = "Completed"
 
         data.append({
             "student_id": v.student.student_id,
             "student_name": v.student.name,
             "school_name": v.student.school_name,
             "last_visit": v.visit_date,
-            "status": status,
+            "status": visit_status,
         })
 
     return paginator.get_paginated_response(data)
 
 @api_view(["GET"])
-@permission_classes([IsRegularUser])
+@permission_classes([IsAuthenticated])
 def user_student_detail(request, student_id):
     student = get_object_or_404(Student, student_id=student_id)
     
@@ -205,7 +229,7 @@ def _submit_visit(request, serializer_class, success_message, student_id_resolve
 # DASHBOARD OVERVIEW API
 # =====================================================
 @api_view(["GET"])
-@permission_classes([IsRegularUser])
+@permission_classes([IsAuthenticated])
 def user_dashboard_overview(request):
     """
     Returns summary statistics for the user dashboard.

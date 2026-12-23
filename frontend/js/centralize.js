@@ -56,6 +56,17 @@ document.addEventListener('DOMContentLoaded', function () {
     // ============================================================
     // --- FORM STATE MANAGEMENT ---
     // Handles toggling between List, Entry, and Success views in the Forms section
+    const clearFaceCaptureState = () => {
+        const faceInput = document.getElementById('face_image_input');
+        if (faceInput) faceInput.value = '';
+        const faceStatus = document.getElementById('face_capture_status');
+        if (faceStatus) {
+            faceStatus.textContent = 'No face captured yet.';
+            faceStatus.classList.remove('text-success', 'fw-bold');
+            faceStatus.classList.add('text-muted');
+        }
+    };
+
     window.switchFormState = (state) => {
         const listState = document.getElementById('formsListState');
         const entryState = document.getElementById('formsEntryState');
@@ -82,6 +93,7 @@ document.addEventListener('DOMContentLoaded', function () {
             // Reset form if exists
             const form = document.getElementById('myopiaForm');
             if (form) form.reset();
+            clearFaceCaptureState();
             if (typeof window.loadSavedData === 'function') {
                 window.loadSavedData();
             }
@@ -109,21 +121,25 @@ document.addEventListener('DOMContentLoaded', function () {
         const fragment = document.createDocumentFragment();
         
         if (v.ocular) {
+            const sphRE = v.ocular.spherical_power_right_eye ?? v.ocular.spherical_equivalent_refraction_right_eye ?? '--';
+            const sphLE = v.ocular.spherical_power_left_eye ?? v.ocular.spherical_equivalent_refraction_left_eye ?? '--';
             const col = createEl('div', { class: 'col-md-6' },
                 createEl('div', { class: 'card card-body p-2 h-100 border-0 shadow-sm' },
                     createEl('h6', { class: 'fw-bold mb-1 text-primary', text: 'Vision (RE/LE)' }),
                     createEl('div', { text: `UCVA: ${v.ocular.uncorrectedvisual_acuity_right_eye || '--'} / ${v.ocular.uncorrectedvisual_acuity_left_eye || '--'}` }),
-                    createEl('div', { text: `SER: ${v.ocular.spherical_equivalent_refraction_right_eye || '--'} / ${v.ocular.spherical_equivalent_refraction_left_eye || '--'}` })
+                    createEl('div', { text: `Sph Power: ${sphRE} / ${sphLE}` })
                 )
             );
             fragment.appendChild(col);
         }
         if (v.lifestyle) {
+            const outdoorVal = v.lifestyle.outdoor_duration || v.lifestyle.outdoor_time || '--';
+            const screenVal = v.lifestyle.screen_time || v.lifestyle.primary_device || v.lifestyle.smart_device_use || '--';
             const col = createEl('div', { class: 'col-md-6' },
                 createEl('div', { class: 'card card-body p-2 h-100 border-0 shadow-sm' },
                     createEl('h6', { class: 'fw-bold mb-1 text-success', text: 'Lifestyle' }),
-                    createEl('div', { text: `Outdoor: ${v.lifestyle.outdoor_time || '--'} hrs/week` }),
-                    createEl('div', { text: `Screen: ${v.lifestyle.smart_device_use || '--'}` })
+                    createEl('div', { text: `Outdoor: ${outdoorVal}` }),
+                    createEl('div', { text: `Screen: ${screenVal}` })
                 )
             );
             fragment.appendChild(col);
@@ -218,7 +234,7 @@ document.addEventListener('DOMContentLoaded', function () {
             case CONSTANTS.STATUS.FLAGGED:
             case CONSTANTS.STATUS.DUE:
             case CONSTANTS.STATUS.PENDING:
-                return 'bg-warning';
+                return 'bg-warning text-dark';
             
             case CONSTANTS.STATUS.INACTIVE:
             case CONSTANTS.STATUS.DRAFT:
@@ -237,9 +253,13 @@ document.addEventListener('DOMContentLoaded', function () {
     const applyTheme = (isDark) => {
         if (isDark) {
             document.body.classList.add('dark-mode');
+            document.documentElement.classList.add('dark-mode');
+            document.documentElement.setAttribute('data-theme', 'dark');
             if (themeToggleBtn) themeToggleBtn.innerHTML = '<i class="bi bi-sun-fill"></i>';
         } else {
             document.body.classList.remove('dark-mode');
+            document.documentElement.classList.remove('dark-mode');
+            document.documentElement.setAttribute('data-theme', 'light');
             if (themeToggleBtn) themeToggleBtn.innerHTML = '<i class="bi bi-moon-fill"></i>';
         }
     };
@@ -387,8 +407,8 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         if (popup) {
-            const btns = popup.querySelectorAll('.btn-outline-secondary, .btn-success');
-            btns.forEach(b => b.style.display = 'none');
+            const footerBtns = popup.querySelectorAll('.review-footer .btn-outline-secondary, .review-footer .btn-success');
+            footerBtns.forEach(b => b.style.display = 'none');
             popup.style.display = 'flex';
         }
     };
@@ -406,11 +426,15 @@ document.addEventListener('DOMContentLoaded', function () {
 
             questions.forEach(q => {
                 const sectionId = `collapse${q.section}`;
-                const container = document.querySelector(`#${sectionId} .accordion-body .row`);
+                const accordionBody = document.querySelector(`#${sectionId} .accordion-body`);
+                if (!accordionBody) return;
+                const container = accordionBody.querySelector('.row') || accordionBody.querySelector('.form-section-grid');
                 if (!container) return;
 
                 const col = document.createElement('div');
-                col.className = 'col-md-6 dynamic-question-col';
+                col.className = container.classList.contains('form-section-grid')
+                    ? 'input-card dynamic-question-col'
+                    : 'col-md-6 dynamic-question-col';
 
                 let inputHtml = '';
                 const fieldName = `dynamic_${q.id}`;
@@ -727,6 +751,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (confirm("Are you sure you want to clear all form data?")) {
             const form = document.getElementById('myopiaForm');
             if (form) form.reset();
+            clearFaceCaptureState();
             safeSessionStorage.removeItem('autoSavedMyopiaForm');
             if (typeof showToast === 'function') showToast('Form cleared.', 'info');
         }
@@ -801,8 +826,8 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         if (popup) {
-            const btns = popup.querySelectorAll('.btn-outline-secondary, .btn-success');
-            btns.forEach(b => b.style.display = '');
+            const footerBtns = popup.querySelectorAll('.review-footer .btn-outline-secondary, .review-footer .btn-success');
+            footerBtns.forEach(b => b.style.display = '');
             popup.style.display = 'flex';
         }
     };
@@ -843,6 +868,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
                 if (typeof window.switchFormState === 'function') window.switchFormState('success');
                 form.reset();
+                clearFaceCaptureState();
                 if (typeof showToast === 'function') showToast('Form submitted successfully!', 'success');
             }
         } catch (error) {
@@ -1014,7 +1040,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
     window.editFollowup = () => {
         window.closeFollowupReview();
-        window.openNewFollowup();
     };
 
     // Attach Followup Listeners

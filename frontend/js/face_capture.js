@@ -4,7 +4,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const video = document.getElementById('webcamVideo');
     const canvas = document.getElementById('webcamCanvas');
     const registerBtn = document.getElementById('captureRegisterBtn');
-    
+
     // Add new button dynamically for capture_only mode if it doesn't exist in HTML
     let captureOnlyBtn = document.getElementById('captureOnlyBtn');
     if (!captureOnlyBtn) {
@@ -35,9 +35,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const overlayText = document.getElementById('webcamOverlayText');
     const instructions = document.getElementById('webcamInstructions');
     const closeBtn = document.getElementById('closeWebcamBtn');
-    
+
     let stream = null;
     let currentMode = 'identify'; // 'identify', 'register', or 'capture_only'
+    let autoIdentifyTimeout = null;
     let currentStudentId = null;
     let captureTargetInputId = null;
     let captureTargetStatusId = null;
@@ -60,9 +61,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Stop Webcam
     const stopWebcam = () => {
+        if (autoIdentifyTimeout) {
+            clearTimeout(autoIdentifyTimeout);
+            autoIdentifyTimeout = null;
+        }
         if (stream) {
             stream.getTracks().forEach(track => track.stop());
             video.srcObject = null;
+            stream = null;
         }
         hideOverlay();
     };
@@ -93,40 +99,56 @@ document.addEventListener('DOMContentLoaded', () => {
         return canvas.toDataURL('image/jpeg', 0.8);
     };
 
+    // Helper to make Face API requests (supports makeApiRequest with CSRF/JWT refresh)
+    const callFaceApi = async (endpoint, payload) => {
+        const url = `${window.API_BASE_URL || '/api'}${endpoint}`;
+        if (typeof makeApiRequest === 'function') {
+            return await makeApiRequest(url, {
+                method: 'POST',
+                body: JSON.stringify(payload)
+            });
+        }
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify(payload)
+        });
+        const result = await response.json();
+        if (!response.ok) {
+            throw new Error(result.error || result.detail || "Face recognition request failed");
+        }
+        return result;
+    };
+
     // Auto-Identify Face (triggered automatically when identify mode is active)
     const autoIdentifyFace = async () => {
+        const modalEl = document.getElementById('webcamModal');
+        if (!modalEl || !modalEl.classList.contains('show')) {
+            return; // Stop execution if modal was closed
+        }
+
         const imageData = captureFrame();
         if (!imageData) {
-            // Retry if image not ready
-            setTimeout(autoIdentifyFace, 500);
+            // Only retry if stream is still active
+            if (stream && stream.active) {
+                autoIdentifyTimeout = setTimeout(autoIdentifyFace, 500);
+            }
             return;
         }
 
         showOverlay("Identifying face...");
 
         try {
-            const response = await fetch(`${window.API_BASE_URL || '/api'}/face/identify/`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({ image: imageData })
-            });
-
-            const result = await response.json();
-
-            if (!response.ok) {
-                throw new Error(result.error || result.detail || "Identification failed");
-            }
+            const result = await callFaceApi('/face/identify/', { image: imageData });
 
             // Success
             stopWebcam();
-            const modalEl = document.getElementById('webcamModal');
             const modalInstance = bootstrap.Modal.getInstance(modalEl);
             if (modalInstance) modalInstance.hide();
 
             if (window.showToast) window.showToast(`Match found: ${result.student.name}`, "success");
-            
+
             // If on user dashboard or admin dashboard, we can load the student details
             if (window.viewStudentDetails) {
                 window.viewStudentDetails(result.student.student_id);
@@ -134,8 +156,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
         } catch (err) {
             console.error(err);
-            if (window.showToast) window.showToast(err.message, "error");
             hideOverlay();
+            if (instructions) {
+                instructions.textContent = `${err.message || 'No match yet.'} Hold steady to retry...`;
+            }
+            if (modalEl && modalEl.classList.contains('show') && stream && stream.active) {
+                autoIdentifyTimeout = setTimeout(autoIdentifyFace, 2500);
+            }
         }
     };
 
@@ -150,26 +177,14 @@ document.addEventListener('DOMContentLoaded', () => {
             showOverlay("Registering face...");
 
             try {
-                const response = await fetch(`${window.API_BASE_URL || '/api'}/face/register/`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({ 
-                        student_id: currentStudentId,
-                        image: imageData 
-                    })
+                const result = await callFaceApi('/face/register/', {
+                    student_id: currentStudentId,
+                    image: imageData
                 });
-
-                const result = await response.json();
-
-                if (!response.ok) {
-                    throw new Error(result.error || result.detail || "Registration failed");
-                }
 
                 // Success
                 if (window.showToast) window.showToast("Face registered successfully", "success");
-                
+
                 stopWebcam();
                 const modalEl = document.getElementById('webcamModal');
                 const modalInstance = bootstrap.Modal.getInstance(modalEl);
@@ -220,19 +235,7 @@ document.addEventListener('DOMContentLoaded', () => {
             showOverlay("Detecting multiple faces...");
 
             try {
-                const response = await fetch(`${window.API_BASE_URL || '/api'}/face/detect-multiple/`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({ image: imageData })
-                });
-
-                const result = await response.json();
-
-                if (!response.ok) {
-                    throw new Error(result.error || result.detail || "Detection failed");
-                }
+                const result = await callFaceApi('/face/detect-multiple/', { image: imageData });
 
                 hideOverlay();
 
@@ -263,13 +266,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
         faces.forEach((face, idx) => {
             const confidence = (face.confidence * 100).toFixed(2);
-            const matchText = face.match 
+            const matchText = face.match
                 ? `${face.match.name} (${face.match.status})`
                 : 'No match';
             const matchConfidence = face.match
                 ? `Match Confidence: ${(face.match.confidence * 100).toFixed(2)}%`
                 : '';
-            
+
             resultsHTML += `<tr>
                 <td><strong>#${face.id + 1}</strong></td>
                 <td>${confidence}%</td>
@@ -333,7 +336,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             // AUTO-IDENTIFY: Trigger identification after camera has stabilized (2 seconds)
             if (currentMode === 'identify') {
-                setTimeout(autoIdentifyFace, 2000);
+                autoIdentifyTimeout = setTimeout(autoIdentifyFace, 2000);
             }
         });
 
@@ -341,12 +344,12 @@ document.addEventListener('DOMContentLoaded', () => {
             stopWebcam();
         });
     }
-    
+
     // Attach close button explicitly to ensure webcam stops
     if (closeBtn) {
         closeBtn.addEventListener('click', stopWebcam);
     }
-    
+
     // Auto attach listener to our new form button if it exists
     const btnCaptureDemographicFace = document.getElementById('btnCaptureDemographicFace');
     if (btnCaptureDemographicFace) {

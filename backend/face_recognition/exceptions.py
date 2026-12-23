@@ -19,3 +19,12 @@ class ModelLoadingError(FaceDetectionError):
 class InvalidContentTypeError(FaceDetectionError):
     """Raised when request content-type is not application/json."""
     pass
+
+class LowQualityFaceError(FaceDetectionError):
+    """Raised when a face is too blurry, too small, or at an extreme angle."""
+    pass
+
+
+class FaceSpoofDetectedError(FaceDetectionError):
+    """Raised when presentation attack or spoofing is detected."""
+    pass

@@ -12,7 +12,6 @@ This is a **clinical research data-management platform** for a myopia study. It 
 | Task Queue | Celery (configured, but workers not wired in export views) |
 | Face Recognition | OpenCV YuNet (detection) + SFace (recognition), ONNX models |
 | Frontend | Vanilla HTML/CSS/JS (Django template-served static files) |
-| Mobile | Flutter app (`flutter_application_1/`) – scaffolded, not yet integrated |
 | Export | openpyxl (Excel), csv (CSV), anonymized ML-ready export |
 | API Docs | drf-spectacular (Swagger + Redoc) |
 
@@ -32,7 +31,6 @@ frontend/
     ├── html/          ← Django template pages
     ├── css/
     └── js/            ← admin_dash.js (~100 KB), centralize.js (~50 KB)
-flutter_application_1/ ← Mobile stub (pubspec only, no screens)
 ```
 
 ---

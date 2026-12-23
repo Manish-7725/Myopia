@@ -106,6 +106,20 @@
 
         .sub-text { color: var(--muted); }
 
+        .reset-modal .modal-content {
+            border-radius: 20px;
+            border: 1px solid #e5edf8;
+            box-shadow: 0 22px 60px rgba(15, 23, 42, 0.18);
+        }
+
+        .otp-code-input {
+            font-size: 1.6rem;
+            font-weight: 700;
+            letter-spacing: 0.45rem;
+            text-align: center;
+            border-radius: 12px;
+        }
+
         @media (max-width: 576px) {
             .auth-card {
                 padding: 2.25rem 1.75rem;
@@ -143,7 +157,8 @@
                         <input type="checkbox" class="form-check-input" id="rememberMe">
                         <label class="form-check-label" for="rememberMe">Remember me</label>
                     </div>
-                    <a href="#" class="small">Forgot Password?</a>
+                    <a href="#" class="small text-decoration-none" id="forgotPasswordLink" data-bs-toggle="modal"
+                        data-bs-target="#forgotPasswordModal">Forgot Password?</a>
                 </div>
                 <button type="submit" class="btn btn-primary w-100 mt-2 py-2">Sign In</button>
             </form>
@@ -154,10 +169,111 @@
         </div>
     </div>
 
+    <!-- Forgot Password Recovery Modal -->
+    <div class="modal fade reset-modal" id="forgotPasswordModal" tabindex="-1"
+        aria-labelledby="forgotPasswordModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content p-2">
+                <div class="modal-header border-0 pb-0">
+                    <div class="d-flex align-items-center gap-2">
+                        <div class="brand-badge" style="width: 38px; height: 38px; border-radius: 10px;">
+                            <i class="fa-solid fa-key"></i>
+                        </div>
+                        <div>
+                            <h5 class="modal-title fw-bold mb-0" id="forgotPasswordModalLabel">Reset Password</h5>
+                            <small class="sub-text" id="fpStepSubtitle">Step 1 of 3 • Account Lookup</small>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+
+                <div class="modal-body pt-3">
+                    <div id="fpError" class="alert alert-danger py-2 px-3 small d-none" role="alert"></div>
+                    <div id="fpInfo" class="alert alert-info py-2 px-3 small d-none" role="status"></div>
+
+                    <!-- Step 1: Request Reset OTP -->
+                    <form id="fpEmailForm" novalidate>
+                        <p class="sub-text small mb-3">
+                            Enter your registered email address and we will send a 6-digit verification code.
+                        </p>
+                        <div class="mb-3">
+                            <label class="form-label" for="fpEmail">Registered Email Address</label>
+                            <input type="email" id="fpEmail" class="form-control" placeholder="clinician@hospital.org"
+                                required autocomplete="email">
+                        </div>
+                        <button type="submit" id="fpSendOtpBtn" class="btn btn-primary w-100 py-2">
+                            Send Reset Code
+                        </button>
+                    </form>
+
+                    <!-- Step 2: Verify 6-Digit OTP -->
+                    <form id="fpOtpForm" class="d-none" novalidate>
+                        <p class="sub-text small mb-3">
+                            Enter the 6-digit reset code sent to <strong id="fpEmailDisplay"></strong>.
+                        </p>
+                        <div class="mb-3">
+                            <label class="form-label" for="fpOtp">6-Digit Verification Code</label>
+                            <input type="text" id="fpOtp" class="form-control otp-code-input" maxlength="6"
+                                inputmode="numeric" placeholder="000000" required autocomplete="one-time-code">
+                        </div>
+                        <button type="submit" id="fpVerifyOtpBtn" class="btn btn-primary w-100 py-2">
+                            Verify Code
+                        </button>
+                        <div class="d-flex justify-content-between align-items-center mt-3 small">
+                            <span id="fpResendCountdownWrap" class="sub-text">
+                                Resend in <strong id="fpResendCountdown">60</strong>s
+                            </span>
+                            <a href="#" id="fpResendBtn" class="text-decoration-none d-none">Resend Code</a>
+                            <button type="button" id="fpChangeEmailBtn"
+                                class="btn btn-link btn-sm p-0 text-decoration-none">
+                                Change Email
+                            </button>
+                        </div>
+                    </form>
+
+                    <!-- Step 3: Set New Password -->
+                    <form id="fpResetForm" class="d-none" novalidate>
+                        <p class="sub-text small mb-3">
+                            Create a strong new password (minimum 8 characters).
+                        </p>
+                        <div class="mb-3">
+                            <label class="form-label" for="fpNewPassword">New Password</label>
+                            <div class="input-with-icon">
+                                <input type="password" id="fpNewPassword" class="form-control pe-5" required
+                                    minlength="8" autocomplete="new-password">
+                                <i class="bi bi-eye toggle-password"
+                                    onclick="togglePassword('fpNewPassword', this)"
+                                    aria-label="Toggle new password visibility"></i>
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="fpConfirmPassword">Confirm New Password</label>
+                            <div class="input-with-icon">
+                                <input type="password" id="fpConfirmPassword" class="form-control pe-5" required
+                                    minlength="8" autocomplete="new-password">
+                                <i class="bi bi-eye toggle-password"
+                                    onclick="togglePassword('fpConfirmPassword', this)"
+                                    aria-label="Toggle confirm password visibility"></i>
+                            </div>
+                        </div>
+                        <div class="d-grid gap-2">
+                            <button type="submit" id="fpResetPasswordBtn" class="btn btn-primary py-2">
+                                Update Password
+                            </button>
+                            <button type="button" id="fpBackToOtpBtn" class="btn btn-light">
+                                Back
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-    <script src="/static/js/utils.js?v=20260224-1"></script>
-    <script src="/static/js/login.js?v=20260224-1"></script>
+    <script src="/static/js/utils.js?v=20261220-1"></script>
+    <script src="/static/js/login.js?v=20261127-1"></script>
 </body>
 
 </html>

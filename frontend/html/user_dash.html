@@ -5,6 +5,20 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
     <title>User Dashboard • Myopia Study</title>
+    <!-- Dark Mode Pre-render Guard (Prevents White Flash) -->
+    <script>
+        (function() {
+            try {
+                if (localStorage.getItem('theme') === 'dark') {
+                    document.documentElement.classList.add('dark-mode');
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                    document.addEventListener('DOMContentLoaded', function() {
+                        document.body.classList.add('dark-mode');
+                    });
+                }
+            } catch (e) {}
+        })();
+    </script>
     <link rel="icon"
         href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>👁️</text></svg>">
 
@@ -25,6 +39,7 @@
 
     <link rel="stylesheet" href="/static/css/dashboard_sidebar.css?v=20260309-1" />
     <link rel="stylesheet" href="/static/css/user_dash.css?v=20260225-7" />
+    <link rel="stylesheet" href="/static/css/clinical_form.css?v=2026" />
 </head>
 
 <body>
@@ -74,8 +89,8 @@
 
         <div class="mt-auto border-top border-light p-4">
             <div class="d-flex align-items-center gap-3 mb-4">
-                <img src="/static/images/default-avatar.png" id="sidebarUserAvatar" class="rounded-circle shadow-sm"
-                    width="40" height="40" alt="User Avatar">
+                <img src="https://ui-avatars.com/api/?name=Clinician&background=0ea5e9&color=fff&size=128"
+                    id="sidebarUserAvatar" class="rounded-circle shadow-sm" width="40" height="40" alt="User Avatar">
                 <div style="line-height: 1.2;">
                     <div class="fw-bold text-dark fs-6" id="sidebarUserName">Loading...</div>
                     <small class="text-muted fw-medium" style="font-size: 0.8rem;" id="sidebarUserRole">...</small>
@@ -113,10 +128,36 @@
                     id="themeToggleBtn" onclick="toggleTheme()" aria-label="Toggle Theme">
                     <i class="bi bi-moon-fill"></i>
                 </button>
-                <button class="btn btn-light rounded-circle p-0 d-flex align-items-center justify-content-center top-control-btn"
-                    aria-label="Notifications">
-                    <i class="bi bi-bell"></i>
-                </button>
+                <div class="dropdown">
+                    <button
+                        class="btn btn-light rounded-circle p-0 d-flex align-items-center justify-content-center top-control-btn position-relative"
+                        id="userNotificationsDropdown" data-bs-toggle="dropdown" aria-expanded="false"
+                        aria-label="Notifications">
+                        <i class="bi bi-bell"></i>
+                        <span id="userNotificationBadge"
+                            class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none"
+                            style="font-size: 0.65rem;">0</span>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end border-0 shadow-lg mt-2 p-2 rounded-4"
+                        id="userNotificationsMenu" aria-labelledby="userNotificationsDropdown"
+                        style="min-width: 280px;">
+                        <li>
+                            <h6 class="dropdown-header">Clinical Alerts</h6>
+                        </li>
+                        <li id="userNotificationsList">
+                            <div class="px-3 py-2 text-muted small">All follow-ups are up to date.</div>
+                        </li>
+                        <li>
+                            <hr class="dropdown-divider">
+                        </li>
+                        <li>
+                            <a class="dropdown-item text-center small fw-semibold text-primary rounded-2" href="#"
+                                onclick="showSection('followups', document.getElementById('nav-followups-link')); return false;">
+                                Review Follow-Up Queue
+                            </a>
+                        </li>
+                    </ul>
+                </div>
                 <!-- Profile Dropdown -->
                 <div class="dropdown">
                     <a href="#" class="d-flex align-items-center text-decoration-none dropdown-toggle text-dark nav-profile-trigger"
@@ -668,6 +709,16 @@
                             <input type="text" class="form-control" id="profileUsername" name="username">
                         </div>
                         <div class="mb-3 profile-field">
+                            <label class="form-label text-muted small fw-bold" for="profileCurrentPassword">Current Password (Required for password change)</label>
+                            <div class="input-with-icon">
+                                <input type="password" class="form-control" id="profileCurrentPassword"
+                                    name="current_password" placeholder="Required only if setting a new password"
+                                    autocomplete="current-password">
+                                <i class="bi bi-eye toggle-password"
+                                    onclick="togglePassword('profileCurrentPassword', this)"></i>
+                            </div>
+                        </div>
+                        <div class="mb-3 profile-field">
                             <label class="form-label text-muted small fw-bold" for="profilePassword">New Password (Optional)</label>
                             <div class="input-with-icon">
                                 <input type="password" class="form-control" id="profilePassword" name="password"
@@ -690,9 +741,9 @@
     <!-- Scripts -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-    <script src="/static/js/utils.js?v=20260225-1"></script>
+    <script src="/static/js/utils.js?v=20261220-1"></script>
     <script src="/static/js/centralize.js?v=20260225-1"></script>
-    <script src="/static/js/user_dash.js?v=20260303-1"></script>
+    <script src="/static/js/user_dash.js?v=20261127-1"></script>
     <script src="/static/js/face_capture.js?v=2026"></script>
 </body>
 

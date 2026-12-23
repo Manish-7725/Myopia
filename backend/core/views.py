@@ -4,14 +4,20 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import DatabaseError, transaction
 from django.db.models import CharField, Count, F, Max, Q, Value
+from django.http import Http404
 from django.shortcuts import get_object_or_404
-from django.utils.timezone import now, timedelta
+from django.utils.timezone import localdate, now, timedelta
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, status, viewsets
+from rest_framework.exceptions import PermissionDenied as DRFPermissionDenied
 from rest_framework.decorators import action, api_view, permission_classes
+from rest_framework.negotiation import DefaultContentNegotiation
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from pathlib import Path
+from django.conf import settings
+from django.http import FileResponse
 
 from backend.clinic.models import FormQuestion, Student
 from backend.clinic.models import AwarenessSafety, ClinicalHistory, ClinicalVisit, EnvironmentalFactor, LifestyleBehavior, OcularExamination
@@ -43,7 +49,7 @@ from backend.core.filters import (
     apply_followup_status_filters,
 )
 from backend.core.permissions import IsAdmin
-from backend.accounts.services import invalidate_user_sessions
+from backend.accounts.services import invalidate_user_sessions, revoke_user_tokens
 
 User = get_user_model()
 
@@ -84,7 +90,7 @@ def _form_summary(visit):
         "student_name": visit.student.name,
         "school_name": visit.student.school_name,
         "status": visit.status,
-        "submitted_by_username": "N/A",
+        "submitted_by_username": visit.created_by.username if visit.created_by else "N/A",
     }
 
 
@@ -97,7 +103,7 @@ def _followup_summary(visit):
         "school_name": visit.student.school_name,
         "last_visit_date": visit.visit_date,
         "status": visit.status,
-        "clinician": "N/A",
+        "clinician": visit.created_by.username if visit.created_by else "N/A",
     }
 
 
@@ -122,7 +128,41 @@ def _update_visit_status(visit, raw_status):
 @api_view(["GET"])
 @permission_classes(ADMIN_ONLY)
 def admin_overview(request):
-    today = now().date()
+    today = localdate()
+    week_ago = today - timedelta(days=7)
+
+    due_this_week = ClinicalVisit.objects.filter(
+        visit_type=FOLLOWUP_VISIT, visit_date__range=[today, today + timedelta(days=7)]
+    ).count()
+    missed_followups = ClinicalVisit.objects.filter(
+        visit_type=FOLLOWUP_VISIT, visit_date__lt=today
+    ).count()
+    followups_due = due_this_week + missed_followups
+
+    visit_stats = ClinicalVisit.objects.aggregate(
+        total=Count("id"),
+        ocular=Count("ocularexamination"),
+        lifestyle=Count("lifestylebehavior"),
+        environment=Count("environmentalfactor"),
+        history=Count("clinicalhistory"),
+        awareness=Count("awarenesssafety"),
+    )
+    total_visits = visit_stats["total"] or 0
+    if total_visits > 0:
+        filled_sections = (
+            visit_stats["ocular"]
+            + visit_stats["lifestyle"]
+            + visit_stats["environment"]
+            + visit_stats["history"]
+            + visit_stats["awareness"]
+        )
+        data_completeness = round((filled_sections / (total_visits * 5)) * 100)
+    else:
+        data_completeness = 0
+
+    flagged_students = Student.objects.filter(status="flagged").count()
+    flagged_visits = ClinicalVisit.objects.filter(status="flagged").count()
+
     return Response(
         {
             "total_users": User.objects.count(),
@@ -130,10 +170,17 @@ def admin_overview(request):
             "active_users_today": User.objects.filter(last_login__date=today).count(),
             "forms_submitted_today": ClinicalVisit.objects.filter(created_at__date=today).count(),
             "total_followups": ClinicalVisit.objects.filter(visit_type=FOLLOWUP_VISIT).count(),
-            "due_this_week": ClinicalVisit.objects.filter(
-                visit_type=FOLLOWUP_VISIT, visit_date__range=[today, today + timedelta(days=7)]
-            ).count(),
-            "missed_followups": ClinicalVisit.objects.filter(visit_type=FOLLOWUP_VISIT, visit_date__lt=today).count(),
+            "due_this_week": due_this_week,
+            "missed_followups": missed_followups,
+            "followups_due": followups_due,
+            "flagged_students": flagged_students,
+            "flagged_visits": flagged_visits,
+            "flagged_records": flagged_students + flagged_visits,
+            "pending_users": User.objects.filter(is_active=False, profile__email_verified=False).count(),
+            "new_users_this_week": User.objects.filter(date_joined__date__gte=week_ago).count(),
+            "students_added_this_week": Student.objects.filter(created_at__date__gte=week_ago).count(),
+            "total_visits": total_visits,
+            "data_completeness": data_completeness,
         }
     )
 
@@ -199,16 +246,25 @@ class UserViewSet(viewsets.ModelViewSet):
     pagination_class = StandardResultsSetPagination
 
     def destroy(self, request, *args, **kwargs):
+        user = self.get_object()
+        if request.user.id == user.id:
+            return Response({"error": "You cannot delete your own active account."}, status=status.HTTP_400_BAD_REQUEST)
+        if user.is_superuser and not request.user.is_superuser:
+            return Response({"error": "Only a superuser can delete a superuser account."}, status=status.HTTP_403_FORBIDDEN)
         try:
-            user = self.get_object()
-            if request.user.id == user.id:
-                return Response({"error": "You cannot delete your own active account."}, status=status.HTTP_400_BAD_REQUEST)
-            
+            revoke_user_tokens(user)
             user.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
             # Catch DB constraints or other unexpected errors and return as clean JSON
             return Response({"error": f"Failed to delete user: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    def perform_update(self, serializer):
+        was_active = serializer.instance.is_active
+        user = serializer.save()
+        if was_active and not user.is_active:
+            invalidate_user_sessions(user)
+            revoke_user_tokens(user)
 
     @action(detail=True, methods=["post"])
     def approve(self, request, pk=None):
@@ -225,8 +281,12 @@ class UserViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["delete"])
     def reject(self, request, pk=None):
+        user = self.get_object()
+        if request.user.id == user.id:
+            return Response({"error": "You cannot reject your own account."}, status=status.HTTP_400_BAD_REQUEST)
+        if user.is_active:
+            return Response({"error": "Cannot reject an already active user."}, status=status.HTTP_400_BAD_REQUEST)
         try:
-            user = self.get_object()
             user.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
@@ -245,7 +305,7 @@ class UserViewSet(viewsets.ModelViewSet):
                 "total_users": User.objects.count(),
                 "active_users": User.objects.filter(is_active=True).count(),
                 "inactive_users": User.objects.filter(is_active=False).count(),
-                "blocked_users": 0,  # Placeholder if no blocked field
+                "blocked_users": User.objects.filter(is_active=False, profile__email_verified=True).count(),
             }
         )
 
@@ -264,6 +324,12 @@ class UserViewSet(viewsets.ModelViewSet):
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
+        if serializer.validated_data.get("role") == "Admin" and not request.user.is_superuser:
+            return Response(
+                {"error": "Only a superuser can create admin accounts."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         user = cast(Any, serializer.save())
         return Response(
             {"message": "User created successfully", "user": self.get_serializer(user).data},
@@ -277,6 +343,11 @@ class UserViewSet(viewsets.ModelViewSet):
 @permission_classes(ADMIN_ONLY)
 def admin_reset_password(request, user_id):
     user = get_object_or_404(User, id=user_id)
+    if user.is_superuser and not request.user.is_superuser:
+        return Response(
+            {"error": "Only a superuser can reset a superuser password."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
     new_password = request.data.get("new_password")
 
     if not new_password:
@@ -284,11 +355,24 @@ def admin_reset_password(request, user_id):
 
     try:
         validate_password(new_password, user=user)
-        user.set_password(new_password)
-        user.save(update_fields=["password"])
-        return Response({"message": "Password reset successfully. User's other sessions will remain active until they expire."})
+        with transaction.atomic():
+            user.set_password(new_password)
+            user.save(update_fields=["password"])
+            blacklisted_count = revoke_user_tokens(user)
+
+        invalidate_user_sessions(user)
+
+        return Response({
+            "message": "Password reset successfully. All existing sessions and tokens have been revoked.",
+            "revoked_tokens": blacklisted_count,
+        })
     except DjangoValidationError as exc:
         return Response({"password": list(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
+    except DatabaseError:
+        return Response(
+            {"error": "Token revocation tables are unavailable. Please try again."},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
     except Exception as exc:  # noqa: B902
         return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -297,21 +381,21 @@ def admin_reset_password(request, user_id):
 @permission_classes(ADMIN_ONLY)
 def admin_force_logout(request, user_id):
     user = get_object_or_404(User, id=user_id)
+    if user.is_superuser and not request.user.is_superuser:
+        return Response(
+            {"error": "Only a superuser can force logout a superuser account."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
     invalidate_user_sessions(user)
 
-    blacklisted_count = 0
-    if OutstandingToken is not None and BlacklistedToken is not None:
-        try:
-            with transaction.atomic():
-                for token in OutstandingToken.objects.filter(user=user):
-                    _blacklisted, created = BlacklistedToken.objects.get_or_create(token=token)
-                    if created:
-                        blacklisted_count += 1
-        except DatabaseError:
-            return Response(
-                {"error": "Token blacklist tables are not migrated yet."},
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            )
+    try:
+        with transaction.atomic():
+            blacklisted_count = revoke_user_tokens(user)
+    except DatabaseError:
+        return Response(
+            {"error": "Token blacklist tables are not migrated yet."},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
 
     return Response(
         {
@@ -393,21 +477,24 @@ class ImportStudentDataView(APIView):
             user = request.user if request.user.is_authenticated else None
             result = process_student_import(file_obj, user, preview)
             return Response(result)
-        except ValueError as exc:
+        except (ValueError, DjangoValidationError) as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as exc:  # noqa: B902
             return Response({"error": f"Processing failed: {str(exc)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 import uuid
+from django.core.cache import cache
 from rest_framework import generics, serializers
 from django_filters.rest_framework import DjangoFilterBackend
 from backend.core.tasks import generate_export_task, generate_anonymized_export_task
 from backend.clinic.filters import AdvancedClinicalVisitFilter
 from backend.core.serializers import ClinicalVisitSerializer, StudentReadSerializer
 
-# Memory mock for tasks if frontend polls
+# In-process cache fallback (augmented by Django cache for multi-worker safety)
 _task_results = {}
+TASK_CACHE_PREFIX = "task_export_result:"
+TASK_CACHE_TIMEOUT = 86400  # 24 hours
 
 class AdvancedQueryVisitSerializer(ClinicalVisitSerializer):
     student = StudentReadSerializer(read_only=True)
@@ -418,8 +505,8 @@ class AdvancedQueryVisitSerializer(ClinicalVisitSerializer):
 class AdvancedQueryBuilderView(generics.ListAPIView):
     permission_classes = ADMIN_ONLY
     queryset = ClinicalVisit.objects.select_related(
-        'student', 'lifestylebehavior', 'environmentalfactor', 'clinicalhistory', 'ocularexamination'
-    )
+        'student', 'lifestylebehavior', 'environmentalfactor', 'clinicalhistory', 'awarenesssafety', 'ocularexamination'
+    ).order_by('-visit_date', '-id')
     serializer_class = AdvancedQueryVisitSerializer
     filter_backends = [DjangoFilterBackend]
     filterset_class = AdvancedClinicalVisitFilter
@@ -427,73 +514,168 @@ class AdvancedQueryBuilderView(generics.ListAPIView):
 # --------------------------------------------------------------------------- #
 # Export
 # --------------------------------------------------------------------------- #
-class ExportMLDataView(APIView):
-    permission_classes = ADMIN_ONLY
+def _store_task_result(task_id: str, file_url: str):
+    """Store task result in Django cache (Redis/LocMem) and memory fallback for multi-worker safety."""
+    _task_results[task_id] = file_url
+    cache.set(f"{TASK_CACHE_PREFIX}{task_id}", file_url, TASK_CACHE_TIMEOUT)
 
+
+def _parse_sections_param(raw_sections):
+    if not raw_sections:
+        return None
+    from backend.clinic.data_exchange import normalize_export_sections
+
+    return normalize_export_sections(raw_sections)
+
+
+class _ExportContentNegotiation(DefaultContentNegotiation):
+    """Prevent DRF `?format=` renderer negotiation from returning 404 on `?format=csv|excel`."""
+
+    class _Settings:
+        URL_FORMAT_OVERRIDE = "__drf_export_disabled__"
+
+    settings = _Settings()
+
+
+class _ExportBaseAPIView(APIView):
+    permission_classes = ADMIN_ONLY
+    content_negotiation_class = _ExportContentNegotiation
+
+
+class ExportMLDataView(_ExportBaseAPIView):
     def get(self, request):
         export_format = request.GET.get("format", "csv")
-        file_url = generate_anonymized_export_task(export_format=export_format)
+        from_date = request.GET.get("from_date") or None
+        to_date = request.GET.get("to_date") or None
+        sections = _parse_sections_param(request.GET.get("sections"))
+        file_url = generate_anonymized_export_task(
+            export_format=export_format,
+            from_date=from_date,
+            to_date=to_date,
+            sections=sections,
+        )
         task_id = str(uuid.uuid4())
-        _task_results[task_id] = file_url
-        return Response({"task_id": task_id}, status=status.HTTP_202_ACCEPTED)
+        _store_task_result(task_id, file_url)
+        return Response({"task_id": task_id, "result": file_url}, status=status.HTTP_202_ACCEPTED)
 
-class ExportClinicalDataView(APIView):
-    permission_classes = ADMIN_ONLY
 
+class ExportClinicalDataView(_ExportBaseAPIView):
     def get(self, request):
-        from_date = request.GET.get("from_date")
-        to_date = request.GET.get("to_date")
+        from_date = request.GET.get("from_date") or None
+        to_date = request.GET.get("to_date") or None
         export_format = request.GET.get("format", "excel")
+        sections = _parse_sections_param(request.GET.get("sections"))
 
         file_url = generate_export_task(
             student_ids=None,
             from_date=from_date,
             to_date=to_date,
-            export_format=export_format
+            export_format=export_format,
+            sections=sections,
         )
         task_id = str(uuid.uuid4())
-        _task_results[task_id] = file_url
-        return Response({"task_id": task_id}, status=status.HTTP_202_ACCEPTED)
+        _store_task_result(task_id, file_url)
+        return Response({"task_id": task_id, "result": file_url}, status=status.HTTP_202_ACCEPTED)
 
     def post(self, request):
         student_ids = request.data.get("student_ids", [])
         if not student_ids:
             return Response({"error": "No student IDs provided."}, status=status.HTTP_400_BAD_REQUEST)
 
+        sections = _parse_sections_param(request.data.get("sections"))
         file_url = generate_export_task(
             student_ids=student_ids,
-            export_format="excel"
+            export_format=request.data.get("format", "excel"),
+            sections=sections,
         )
         task_id = str(uuid.uuid4())
-        _task_results[task_id] = file_url
-        return Response({"task_id": task_id}, status=status.HTTP_202_ACCEPTED)
+        _store_task_result(task_id, file_url)
+        return Response({"task_id": task_id, "result": file_url}, status=status.HTTP_202_ACCEPTED)
 
 
-class ExportStudentDataView(APIView):
-    permission_classes = ADMIN_ONLY
-
+class ExportStudentDataView(_ExportBaseAPIView):
     def get(self, request, student_id):
         student = get_object_or_404(Student, student_id=student_id)
+        export_format = request.GET.get("format", "excel")
+        sections = _parse_sections_param(request.GET.get("sections"))
         file_url = generate_export_task(
-            student_ids=[student_id],
-            export_format="excel"
+            student_ids=[student.student_id],
+            export_format=export_format,
+            sections=sections,
         )
         task_id = str(uuid.uuid4())
-        _task_results[task_id] = file_url
-        return Response({"task_id": task_id}, status=status.HTTP_202_ACCEPTED)
+        _store_task_result(task_id, file_url)
+        return Response({"task_id": task_id, "result": file_url}, status=status.HTTP_202_ACCEPTED)
 
 
 class TaskStatusView(APIView):
     permission_classes = ADMIN_ONLY
 
     def get(self, request, task_id):
-        result = {
-            "task_id": task_id,
-            "status": "SUCCESS",
-            "result": _task_results.get(task_id)
-        }
-        return Response(result)
+        # 1. Check Django cache (works across all Gunicorn/Uvicorn worker processes)
+        file_url = cache.get(f"{TASK_CACHE_PREFIX}{task_id}")
 
+        # 2. Check in-process fallback
+        if not file_url:
+            file_url = _task_results.get(task_id)
+
+        # 3. Check Celery AsyncResult if celery is configured
+        if not file_url:
+            try:
+                from celery.result import AsyncResult
+                async_res = AsyncResult(task_id)
+                if async_res.state == "SUCCESS":
+                    file_url = async_res.result
+                elif async_res.state == "FAILURE":
+                    return Response({"task_id": task_id, "status": "FAILURE", "error": str(async_res.result)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+                elif async_res.state in ("PENDING", "STARTED", "RETRY"):
+                    return Response({"task_id": task_id, "status": async_res.state})
+            except Exception:
+                pass
+
+        if file_url:
+            return Response({
+                "task_id": task_id,
+                "status": "SUCCESS",
+                "result": file_url
+            })
+
+        return Response({
+            "task_id": task_id,
+            "status": "NOT_FOUND"
+        }, status=status.HTTP_404_NOT_FOUND)
+
+
+EXPORT_CONTENT_TYPES = {
+    ".csv": "text/csv",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+
+
+class DownloadExportView(APIView):
+    """Serve generated export files to authenticated admins without exposing /media/."""
+
+    permission_classes = ADMIN_ONLY
+
+    def get(self, request, file_path):
+        exports_root = (Path(settings.MEDIA_ROOT) / "exports").resolve()
+        target = (exports_root / file_path).resolve()
+
+        # Block path traversal (../, symlinks), unexpected extensions, and missing files.
+        suffix = target.suffix.lower()
+        if (
+            not target.is_relative_to(exports_root)
+            or suffix not in EXPORT_CONTENT_TYPES
+            or not target.is_file()
+        ):
+            raise Http404("Export file not found.")
+
+        return FileResponse(
+            target.open("rb"),
+            as_attachment=True,
+            filename=target.name,
+            content_type=EXPORT_CONTENT_TYPES[suffix],
+        )
 
 @api_view(["GET", "POST"])
 @permission_classes(ADMIN_ONLY)
@@ -538,12 +720,15 @@ def admin_form_question_detail(request, question_id):
 @api_view(["GET"])
 @permission_classes(ADMIN_ONLY)
 def admin_forms_list(request):
-    qs = ClinicalVisit.objects.filter(visit_type=BASELINE_VISIT).select_related("student").order_by("-created_at")
+    qs = ClinicalVisit.objects.filter(visit_type=BASELINE_VISIT).select_related("student", "created_by").order_by("-created_at")
     qs = apply_common_filters(qs, request, ["student__name", "student__student_id", "student__school_name"])
 
     user_id = request.GET.get("user")
     if user_id:
-        qs = qs.filter(created_by_id=user_id)
+        try:
+            qs = qs.filter(created_by_id=int(user_id))
+        except (TypeError, ValueError):
+            return Response({"error": "Invalid user filter."}, status=status.HTTP_400_BAD_REQUEST)
 
     return paginate(request, qs, mapper=_form_summary)
 
@@ -566,7 +751,7 @@ def admin_form_detail(request, form_id):
 def admin_followups_list(request):
     qs = (
         ClinicalVisit.objects.filter(visit_type=FOLLOWUP_VISIT)
-        .select_related("student")
+        .select_related("student", "created_by")
         .order_by("-visit_date")
     )
 
@@ -578,7 +763,10 @@ def admin_followups_list(request):
 
     clinician_id = request.GET.get("clinician")
     if clinician_id:
-        qs = qs.filter(created_by_id=clinician_id)
+        try:
+            qs = qs.filter(created_by_id=int(clinician_id))
+        except (TypeError, ValueError):
+            return Response({"error": "Invalid clinician filter."}, status=status.HTTP_400_BAD_REQUEST)
 
     qs = apply_followup_status_filters(qs, request.GET.get("status"))
 

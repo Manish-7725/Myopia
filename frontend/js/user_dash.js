@@ -18,8 +18,16 @@ document.addEventListener('DOMContentLoaded', function () {
     const hide = (el) => { if (el) el.classList.add('d-none'); };
     const show = (el) => { if (el) el.classList.remove('d-none'); };
 
-    const formatDate = (value) => (value ? new Date(value).toLocaleDateString() : '-');
-    const formatTime = (value) => (value ? new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-');
+    const formatDate = (value) => {
+        if (!value || value === 'No visits') return value === 'No visits' ? 'No visits' : '-';
+        const parsed = new Date(value);
+        return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toLocaleDateString();
+    };
+    const formatTime = (value) => {
+        if (!value) return '-';
+        const parsed = new Date(value);
+        return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    };
     const getInputValue = (id) => $(id)?.value?.trim() || '';
 
     // API_BASE_URL, debounce, and showToast are now provided by utils.js
@@ -49,9 +57,14 @@ document.addEventListener('DOMContentLoaded', function () {
         if (refreshInterval) clearInterval(refreshInterval);
 
         refreshInterval = setInterval(async () => {
-            // Only refresh if tab is visible and not currently refreshing
-            // Also pause if any modal is open (user is interacting)
-            if (document.hidden || isRefreshing || document.body.classList.contains('modal-open')) return;
+            // Only refresh if tab is visible, user is not idle/reminded, and no modal is open.
+            // Prevents background polling from keeping idle sessions alive indefinitely.
+            if (
+                document.hidden
+                || isRefreshing
+                || document.body.classList.contains('modal-open')
+                || window.IdleSessionManager?.isIdlePeriod?.()
+            ) return;
 
             isRefreshing = true;
             try {
@@ -229,6 +242,46 @@ document.addEventListener('DOMContentLoaded', function () {
     window.prevRecentPage = () => fetchData('activity', state.activity.page - 1);
     window.nextRecentPage = () => fetchData('activity', state.activity.page + 1);
 
+    const updateNotificationsMenu = (stats) => {
+        const badgeEl = document.getElementById('userNotificationBadge');
+        const listEl = document.getElementById('userNotificationsList');
+        if (!badgeEl || !listEl || !stats) return;
+
+        const overdue = Number(stats.overdue_count || 0);
+        const pending = Number(stats.pending_count || 0);
+        const totalAlerts = overdue + pending;
+
+        if (totalAlerts > 0) {
+            badgeEl.textContent = totalAlerts > 99 ? '99+' : String(totalAlerts);
+            badgeEl.classList.remove('d-none');
+        } else {
+            badgeEl.textContent = '0';
+            badgeEl.classList.add('d-none');
+        }
+
+        listEl.innerHTML = '';
+        if (overdue === 0 && pending === 0) {
+            listEl.appendChild(createEl('div', {
+                class: 'px-3 py-2 text-muted small',
+                text: 'All follow-ups are up to date.'
+            }));
+            return;
+        }
+
+        if (overdue > 0) {
+            listEl.appendChild(createEl('div', {
+                class: 'px-3 py-2 small text-danger fw-semibold',
+                text: `${overdue} overdue follow-up(s) need attention.`
+            }));
+        }
+        if (pending > 0) {
+            listEl.appendChild(createEl('div', {
+                class: 'px-3 py-2 small text-primary',
+                text: `${pending} upcoming follow-up(s) scheduled.`
+            }));
+        }
+    };
+
     const renderDashboard = async (quiet = false) => {
         try {
             // 1. Fetch Stats & Activity in Parallel
@@ -242,6 +295,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 safeSetText('followupsDue', stats.overdue_count);
                 safeSetText('totalFollowups', stats.followup_count);
                 safeSetText('todayEntries', stats.today_entries);
+                updateNotificationsMenu(stats);
             }
         } catch (e) {
             console.error("Dashboard render failed", e);
@@ -283,7 +337,9 @@ document.addEventListener('DOMContentLoaded', function () {
                     tr.appendChild(createEl('td', {}, createEl('small', { class: 'text-muted', text: formatDate(s.last_visit) })));
 
                     const actionTd = createEl('td', { class: 'text-end pe-4' });
-                    actionTd.addEventListener('click', e => e.stopPropagation()); // Prevent row click from triggering
+                    actionTd.addEventListener('click', (e) => {
+                        if (!e.target.closest('[data-action]')) e.stopPropagation();
+                    });
                     actionTd.appendChild(createEl('button', { class: 'btn btn-sm btn-white border shadow-sm text-primary', dataset: { action: 'openNewFollowup', id: s.student_id } },
                         createEl('i', { class: 'bi bi-plus-lg' })));
                     tr.appendChild(actionTd);
@@ -343,7 +399,9 @@ document.addEventListener('DOMContentLoaded', function () {
                         tr.appendChild(createEl('td', {}, createEl('span', { class: `badge ${getStatusBadgeClass(f.status)}`, text: f.status })));
 
                         const actionTd = createEl('td', { class: 'text-end pe-4' });
-                        actionTd.addEventListener('click', e => e.stopPropagation());
+                        actionTd.addEventListener('click', (e) => {
+                            if (!e.target.closest('[data-action]')) e.stopPropagation();
+                        });
                         actionTd.appendChild(createEl('button', { class: 'btn btn-sm btn-primary', dataset: { action: 'openNewFollowup', id: f.student_id }, text: 'Start Follow-up' }));
                         tr.appendChild(actionTd);
                         fragment.appendChild(tr);
@@ -389,7 +447,9 @@ document.addEventListener('DOMContentLoaded', function () {
                         tr.appendChild(createEl('td', { text: formatDate(f.date_submitted || f.visit_date) }));
                         tr.appendChild(createEl('td', { text: f.student_name || f.name }));
                         tr.appendChild(createEl('td', { text: f.school_name || '--' }));
-                        tr.appendChild(createEl('td', {}, createEl('span', { class: 'badge bg-soft-green text-green', text: 'Completed' })));
+                        const rawStatus = f.status || 'submitted';
+                        const statusLabel = rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1);
+                        tr.appendChild(createEl('td', {}, createEl('span', { class: `badge ${getStatusBadgeClass(rawStatus.toLowerCase())}`, text: statusLabel })));
                         tr.appendChild(createEl('td', { class: 'text-end pe-4' }));
                         fragment.appendChild(tr);
                     });
@@ -405,8 +465,37 @@ document.addEventListener('DOMContentLoaded', function () {
     window.renderForms = renderForms;
 
 
+    const applyUserProfileUI = (user) => {
+        if (!user) return;
+        const username = (user.username || '').trim() || 'Clinician';
+        const rawRole = (user.role || 'user').toLowerCase();
+        const roleLabel = rawRole === 'admin' ? 'Administrator' : 'Clinical Researcher';
+
+        setText('sidebarUserName', username);
+        setText('sidebarUserRole', roleLabel);
+        setText('welcomeUser', `Welcome, ${username}`);
+
+        const avatarUrl = `https://ui-avatars.com/api/?name=${encodeURIComponent(username)}&background=0ea5e9&color=fff&size=128`;
+        setSrc('sidebarUserAvatar', avatarUrl);
+    };
+
     const fetchUserProfile = async () => {
-        // Auth removed
+        try {
+            const cachedRaw = localStorage.getItem('authUser');
+            if (cachedRaw) {
+                applyUserProfileUI(JSON.parse(cachedRaw));
+            }
+        } catch (_) { /* Ignore malformed cached profile */ }
+
+        try {
+            const user = await apiRequest('/user/profile/', { quiet: true });
+            if (user && user.username) {
+                applyUserProfileUI(user);
+                window.Auth?.storeAuthSession({ user, role: user.role });
+            }
+        } catch (e) {
+            console.error('Failed to fetch user profile', e);
+        }
     };
 
     // --- EVENT DELEGATION HANDLER ---
@@ -457,40 +546,31 @@ document.addEventListener('DOMContentLoaded', function () {
     // --- INITIALIZATION ---
     const init = () => {
         fetchUserProfile();
-        // Initial Load
-        const initialLink = document.querySelector('.nav-link.active');
+
+        // Attach debounced search listeners before loading the initial section
+        const searchBindings = [
+            { id: 'patientSearchInput', key: 'students' },
+            { id: 'followupSearchInput', key: 'followups' },
+            { id: 'searchInput', key: 'forms' },
+            { id: 'recentSearchInput', key: 'activity' }
+        ];
+        searchBindings.forEach(({ id, key }) => {
+            const input = document.getElementById(id);
+            if (input) {
+                input.addEventListener('input', debounce(() => fetchData(key, 1), 400));
+            }
+        });
+
+        let initialSection = CONSTANTS.SECTIONS.DASHBOARD;
+        let initialLink = document.querySelector('.nav-link.active');
         if (initialLink) {
-            const onclickAttr = initialLink.getAttribute('onclick');
-            if (onclickAttr && onclickAttr.includes('showSection')) {
-                const sectionMatch = onclickAttr.match(/showSection\('([^']+)'/);
-                if (sectionMatch) {
-                    showSection(sectionMatch[1], initialLink);
-                    return;
-                }
+            const onclickAttr = initialLink.getAttribute('onclick') || '';
+            const sectionMatch = onclickAttr.match(/showSection\('([^']+)'/);
+            if (sectionMatch) {
+                initialSection = sectionMatch[1];
             }
         }
-        showSection(CONSTANTS.SECTIONS.DASHBOARD);
-
-        // Attach Search Listeners
-        const patientSearch = document.getElementById('patientSearchInput');
-        if (patientSearch) {
-            patientSearch.addEventListener('input', debounce(() => fetchData('students', 1), 500));
-        }
-
-        const followupSearch = document.getElementById('followupSearchInput');
-        if (followupSearch) {
-            followupSearch.addEventListener('input', debounce(() => fetchData('followups', 1), 500));
-        }
-
-        const formsSearch = document.getElementById('searchInput');
-        if (formsSearch) {
-            formsSearch.addEventListener('input', debounce(() => fetchData('forms', 1), 500));
-        }
-
-        const recentSearch = document.getElementById('recentSearchInput');
-        if (recentSearch) {
-            recentSearch.addEventListener('input', debounce(() => fetchData('activity', 1), 500));
-        }
+        showSection(initialSection, initialLink);
     };
 
     // --- GLOBAL HELPERS (for HTML onclicks) ---
@@ -517,14 +597,16 @@ document.addEventListener('DOMContentLoaded', function () {
 
     window.openEditProfile = async () => {
         const modalEl = document.getElementById('profileModal');
-        if (!profileModalInstance) profileModalInstance = new bootstrap.Modal(modalEl);
+        if (!profileModalInstance) profileModalInstance = bootstrap.Modal.getOrCreateInstance(modalEl);
 
         // Load current profile data
         try {
             const data = await apiRequest('/user/profile/');
             if (data) {
-                document.getElementById('profileEmail').value = data.email;
-                document.getElementById('profileUsername').value = data.username;
+                document.getElementById('profileEmail').value = data.email || '';
+                document.getElementById('profileUsername').value = data.username || '';
+                const currentPwdEl = document.getElementById('profileCurrentPassword');
+                if (currentPwdEl) currentPwdEl.value = '';
                 document.getElementById('profilePassword').value = ''; // Reset password field
                 profileModalInstance.show();
             }
@@ -534,16 +616,24 @@ document.addEventListener('DOMContentLoaded', function () {
     };
 
     window.submitProfileUpdate = async () => {
-        const username = document.getElementById('profileUsername').value;
+        const username = document.getElementById('profileUsername').value.trim();
+        const currentPassword = document.getElementById('profileCurrentPassword')?.value || '';
         const password = document.getElementById('profilePassword').value;
 
         if (!username) {
             showToast('Username is required', 'warning');
             return;
         }
+        if (password && !currentPassword) {
+            showToast('Current password is required to set a new password', 'warning');
+            return;
+        }
 
         const payload = { username };
-        if (password) payload.password = password;
+        if (password) {
+            payload.current_password = currentPassword;
+            payload.password = password;
+        }
 
         try {
             const res = await apiRequest('/user/profile/', {
@@ -552,8 +642,17 @@ document.addEventListener('DOMContentLoaded', function () {
             });
 
             if (res && res.message) {
+                if (res.user) {
+                    applyUserProfileUI(res.user);
+                    window.Auth?.storeAuthSession({ user: res.user, role: res.user.role });
+                } else {
+                    await fetchUserProfile();
+                }
                 showToast(res.message, 'success');
                 profileModalInstance.hide();
+                if (res.requires_reauth) {
+                    setTimeout(() => window.Auth?.logoutUser({ redirectTo: '/login/' }), 1200);
+                }
             }
         } catch (e) {
             console.error("Profile update failed", e);

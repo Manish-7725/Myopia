@@ -2,13 +2,11 @@
 
 ## System Overview
 
-The project has **two completely separate authentication systems** that do not talk to each other:
-
 | Layer | Auth Mechanism |
 |---|---|
-| Django Backend | HttpOnly JWT cookies via `djangorestframework-simplejwt` |
+| Django Backend | HttpOnly JWT cookies via `djangorestframework-simplejwt` + Bearer token fallback |
 | Web Frontend | JavaScript-driven cookie flow against the Django API |
-| Flutter App | **Local Hive storage — passwords stored in plaintext, no API calls** |
+| Mobile Client (Planned) | Secure Keychain/Keystore token storage with Bearer authentication headers |
 
 ---
 
@@ -17,7 +15,7 @@ The project has **two completely separate authentication systems** that do not t
 ### ✅ What Works Well
 
 **Cookie-based JWT transport**
-- `CookieJWTAuthentication` reads the access token from the `access_token` HttpOnly cookie, falling back to the `Authorization: Bearer` header. This is the correct approach — tokens never touch JavaScript.
+- `CookieJWTAuthentication` reads the access token from the `access_token` HttpOnly cookie, falling back to the `Authorization: Bearer` header. This is the correct approach — tokens never touch JavaScript in browser contexts.
 - Refresh tokens are rotated on every use (`ROTATE_REFRESH_TOKENS = True`) and blacklisted on logout.
 
 **Approval workflow**
@@ -81,152 +79,23 @@ Logout is open to unauthenticated requests. This means anyone can POST a refresh
 
 ---
 
-## Part 2 — Flutter App Auth
+## Part 2 — Mobile & Client Application Auth Requirements
 
-### 🔴 Critical Issues
+### Key Architecture Guidelines
 
-#### 1. Passwords Stored in Plaintext in Hive (Critical Security Issue)
+1. **API Integration & Token Transport**
+   - Web clients communicate via HttpOnly cookies (`credentials: 'include'`).
+   - Native mobile clients should store tokens in secure OS storage (e.g., iOS Keychain, Android EncryptedSharedPreferences/Keystore) and attach `Authorization: Bearer <access_token>` headers.
+   - Credentials must never be stored in plaintext.
 
-```dart
-// signup.dart — stores credentials locally
-_boxAccounts.put(_controllerUsername.text, _controllerPassword.text);
+2. **Session Persistence and Refresh**
+   - On 401 response from authenticated endpoints, the client should attempt a token refresh against `/api/token/refresh/`.
+   - If the refresh token is expired or blacklisted, clear stored credentials and route the user to login.
 
-// login.dart — validates against local store
-} else if (value != _boxAccounts.get(_controllerUsername.text)) {
-  return "Wrong password.";
-}
-```
-
-Hive is an unencrypted local key-value store. **Passwords are stored as plaintext strings on the device.** Anyone with physical access or a backup of the device can extract all credentials.
-
-#### 2. No API Integration — Auth Is Entirely Offline (Critical Architecture Issue)
-
-The Flutter app has **zero HTTP calls**. It never contacts the Django backend. "Logging in" means checking a local Hive box, not authenticating against the server. This means:
-- Admin approval is bypassed entirely
-- Server-side deactivation has no effect on the app
-- JWT tokens are never obtained — no authorized API calls are possible
-
-#### 3. Compile Error — `Home` and `Signup` Are Empty Files (Immediate Blocker)
-
-`home.dart` and `signup.dart` are **0-byte empty files**. The compile error you saw:
-
-```
-lib/login.dart:28:20: Error: Not a constant expression.
-    return const Home();
-```
-
-is because `const Home()` requires `Home` to be a valid constant constructor, but the class doesn't exist yet. `login.dart` imports these files and tries to use them.
-
-#### 4. No Session Persistence After Token Expiry
-
-Even if JWT were implemented, there is no token refresh logic. Once the access token expires (60 minutes), the user would be silently locked out with no recovery path.
-
----
-
-### Current Flutter Auth Flow vs. Required Flow
-
-```
-CURRENT (broken, offline)          REQUIRED (API-connected)
-──────────────────────────         ──────────────────────────
-User enters credentials            User enters credentials
-        │                                  │
-        ▼                                  ▼
-Check Hive box locally             POST /api/login/ → Django
-        │                                  │
-        ▼                            JWT cookies set
-Set loginStatus=true in Hive               │
-        │                                  ▼
-Navigate to Home                   Store role + user info locally
-                                   (NOT the token — it's in cookie)
-                                           │
-                                           ▼
-                                   Navigate to Home
-                                   (attach cookies to all API calls)
-```
-
-> [!CAUTION]
-> Hive-based "auth" should be completely replaced. It stores plaintext passwords and is disconnected from the server.
-
----
-
-## Recommended Fix Path
-
-### Step 1 — Fix Compile Errors First
-
-Create stub classes in `home.dart` and `signup.dart` so the app compiles:
-
-**`home.dart`:**
-```dart
-import 'package:flutter/material.dart';
-
-class Home extends StatelessWidget {
-  const Home({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return const Scaffold(
-      body: Center(child: Text('Home — coming soon')),
-    );
-  }
-}
-```
-
-**`signup.dart`:**
-```dart
-import 'package:flutter/material.dart';
-
-class Signup extends StatelessWidget {
-  const Signup({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return const Scaffold(
-      body: Center(child: Text('Signup — coming soon')),
-    );
-  }
-}
-```
-
-### Step 2 — Add HTTP + Secure Storage
-
-Add `http` and `flutter_secure_storage` to `pubspec.yaml`:
-```yaml
-dependencies:
-  http: ^1.2.0
-  flutter_secure_storage: ^9.0.0
-```
-
-Remove Hive for auth (keep it only for non-sensitive local data if needed).
-
-### Step 3 — Implement Real Login
-
-```dart
-Future<void> _login(String username, String password) async {
-  final response = await http.post(
-    Uri.parse('http://YOUR_API_HOST/api/login/'),
-    headers: {'Content-Type': 'application/json'},
-    body: jsonEncode({'username': username, 'password': password}),
-  );
-
-  if (response.statusCode == 200) {
-    final data = jsonDecode(response.body);
-    // Cookies are set by the server (HttpOnly) — store only user metadata
-    await _secureStorage.write(key: 'role', value: data['role']);
-    await _secureStorage.write(key: 'username', value: data['user']['username']);
-    // Navigate to home
-  } else {
-    // Show error from response body
-  }
-}
-```
-
-> [!IMPORTANT]
-> The Django backend sets JWT as HttpOnly cookies. On mobile, `http` package does NOT automatically send cookies. You'll need a `CookieJar` (from `cookie_jar` + `dio` packages, or manually manage `Set-Cookie` headers). This is the main integration challenge.
-
-### Step 4 — Backend: Fix Serializer Duplication
-
-- Delete `MyTokenObtainPairSerializer` from `accounts/serializers.py`  
-- Update `settings.py` → `TOKEN_OBTAIN_SERIALIZER` to point to `backend.core.serializers.MyTokenObtainPairSerializer`
+3. **Backend Recommendations**
+   - Delete `accounts/serializers.py:MyTokenObtainPairSerializer` — keep only the `core.serializers` version, and update `settings.py` to point there.
+   - Clean up dead `SignupSerializer` in `accounts/serializers.py`.
+   - Protect `/api/logout/` with `IsAuthenticated`.
 
 ---
 
@@ -234,11 +103,7 @@ Future<void> _login(String username, String password) async {
 
 | Issue | Severity | Location |
 |---|---|---|
-| Passwords stored in plaintext in Hive | 🔴 Critical | `login.dart`, `signup.dart` |
-| No API integration — fully offline auth | 🔴 Critical | Flutter app |
-| `home.dart` / `signup.dart` are empty → compile error | 🔴 Blocker | `lib/` |
 | Duplicate `MyTokenObtainPairSerializer` with different behavior | 🔴 High | `accounts/serializers.py` |
 | Dead `SignupSerializer` in `accounts/serializers.py` | 🟡 Medium | `accounts/serializers.py` |
 | `logout_api` is `AllowAny` | 🟡 Medium | `accounts/views.py` |
 | Blacklist failure silently swallowed on token refresh | 🟢 Low | `accounts/views.py` |
-| No token refresh flow in Flutter | 🟡 Medium | Flutter app |

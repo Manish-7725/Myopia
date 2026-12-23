@@ -1,10 +1,13 @@
 from django.conf import settings
 from typing import Any, cast
 from django.contrib.auth import authenticate, get_user_model
+from django.contrib.auth.models import update_last_login
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import DatabaseError
+from django.db import DatabaseError, transaction
+from django.middleware.csrf import get_token
 from django.utils.timezone import now
+from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes, throttle_classes, authentication_classes
 from rest_framework.permissions import AllowAny
@@ -12,9 +15,24 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.exceptions import TokenError, InvalidToken
+from backend.accounts.authentication import enforce_csrf
 from backend.core.permissions import IsAdmin, IsRegularUser
-from backend.core.serializers import SignupSerializer
-from backend.accounts.otp import generate_otp, verify_otp, can_resend
+from backend.accounts.models import EmailOTP
+from backend.accounts.otp import generate_otp, verify_otp, can_resend, generate_password_reset_otp
+from backend.accounts.serializers import SignupSerializer
+from backend.accounts.services import (
+    OutstandingToken,
+    BlacklistedToken,
+    clear_auth_cookies,
+    get_user_token_version,
+    invalidate_user_sessions,
+    is_session_expired,
+    max_session_lifetime_for_client,
+    mint_session_tokens,
+    resolve_client_type,
+    revoke_user_tokens,
+    set_auth_cookies,
+)
 
 User = get_user_model()
 
@@ -40,7 +58,7 @@ def get_user_for_status_check(email):
 
 
 import logging
-from backend.core.decorators import rate_limit
+from backend.core.decorators import rate_limit, throttle_scope
 
 # ... (rest of the imports)
 
@@ -48,17 +66,26 @@ logger = logging.getLogger(__name__)
 
 # ... (rest of the file)
 
+@api_view(["GET"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@ensure_csrf_cookie
+def csrf_token_api(request):
+    """Issue and return a CSRF token cookie for web clients."""
+    return Response({"csrfToken": get_token(request)}, status=status.HTTP_200_OK)
+
+
+@throttle_scope("auth")
 @api_view(["POST"])
+@authentication_classes([])
 @permission_classes([AllowAny])
 @throttle_classes([ScopedRateThrottle])
 def login_api(request):
     """
-    Unified Login API for both Web (Cookies) and Mobile (JSON tokens).
+    Login API. Sets HttpOnly cookies and returns token credentials.
     Accepts username or email + password.
     """
-    request.throttle_scope = 'auth'
-    
-    login_value = (request.data.get('username') or '').strip()
+    login_value = str(request.data.get('username') or '').strip()
     password = request.data.get('password', '')
 
     if not login_value or not password:
@@ -68,11 +95,16 @@ def login_api(request):
 
     try:
         user = User.objects.get(username__iexact=username)
+        user_exists = True
     except User.DoesNotExist:
-        return Response({'error': 'No account found with that username or email.'}, status=status.HTTP_401_UNAUTHORIZED)
+        user = User()
+        user_exists = False
 
-    if not user.check_password(password):
-        return Response({'error': 'Incorrect password.'}, status=status.HTTP_401_UNAUTHORIZED)
+    # Always execute password check to equalize timing and mitigate side-channel enumeration
+    password_valid = user.check_password(password) if user_exists else User().check_password(password)
+
+    if not user_exists or not password_valid:
+        return Response({'error': 'Invalid username/email or password.'}, status=status.HTTP_401_UNAUTHORIZED)
 
     if not user.is_active:
         profile = getattr(user, 'profile', None)
@@ -80,37 +112,38 @@ def login_api(request):
             return Response({'error': 'Email not verified.', 'needs_verification': True, 'email': user.email}, status=status.HTTP_403_FORBIDDEN)
         return Response({'error': 'Account is inactive.'}, status=status.HTTP_403_FORBIDDEN)
 
-    refresh = RefreshToken.for_user(user)
-    
-    response = Response({
-        'access': str(refresh.access_token),
-        'refresh': str(refresh),
+    update_last_login(None, user)
+    client_type, include_body_tokens = resolve_client_type(request)
+    refresh = mint_session_tokens(user, client_type=client_type)
+    max_age_seconds = int(max_session_lifetime_for_client(client_type).total_seconds())
+    session_expires_at = int(refresh['session_started_at']) + max_age_seconds
+
+    payload = {
         'user': _serialize_user(user),
-        'role': 'admin' if user.is_staff else 'user'
-    }, status=status.HTTP_200_OK)
+        'role': 'admin' if user.is_staff else 'user',
+        'session_expires_at': session_expires_at,
+    }
+    if include_body_tokens:
+        payload['access'] = str(refresh.access_token)
+        payload['refresh'] = str(refresh)
 
-    response.set_cookie(
-        settings.SIMPLE_JWT['REFRESH_TOKEN_COOKIE'],
-        str(refresh),
-        httponly=True,
-        samesite=settings.SIMPLE_JWT['SAMESITE'],
-        secure=settings.SIMPLE_JWT['COOKIE_SECURE'],
-        max_age=settings.SIMPLE_JWT['REFRESH_TOKEN_LIFETIME'].total_seconds(),
-    )
-    
-    response.set_cookie(
-        settings.SIMPLE_JWT['ACCESS_TOKEN_COOKIE'],
+    response = Response(payload, status=status.HTTP_200_OK)
+
+    return set_auth_cookies(
+        response,
         str(refresh.access_token),
-        httponly=True,
-        samesite=settings.SIMPLE_JWT['SAMESITE'],
-        secure=settings.SIMPLE_JWT['COOKIE_SECURE'],
-        max_age=settings.SIMPLE_JWT['ACCESS_TOKEN_LIFETIME'].total_seconds(),
+        str(refresh),
+        request=request,
+        rotate_csrf=True,
+        refresh_max_age=max_age_seconds,
     )
-    return response
 
 
+@throttle_scope("auth")
 @api_view(["POST"])
+@authentication_classes([])
 @permission_classes([AllowAny])
+@throttle_classes([ScopedRateThrottle])
 def signup_api(request):
     serializer = SignupSerializer(data=request.data)
     if not serializer.is_valid():
@@ -135,67 +168,75 @@ def signup_api(request):
         status=status.HTTP_201_CREATED,
     )
 
+@throttle_scope("otp")
 @api_view(["POST"])
+@authentication_classes([])
 @permission_classes([AllowAny])
 @throttle_classes([ScopedRateThrottle])
 def verify_otp_api(request):
-    request.throttle_scope = 'otp'
-    email = request.data.get('email', '').strip()
-    code = request.data.get('otp', '').strip()
+    email = str(request.data.get('email') or '').strip()
+    code = str(request.data.get('otp') or '').strip()
 
     if not email or not code:
         return Response({'error': 'Email and OTP are required.'}, status=status.HTTP_400_BAD_REQUEST)
 
-    user = User.objects.filter(email__iexact=email).first()
+    user = User.objects.filter(email__iexact=email, is_active=False).first()
     if not user:
-        return Response({'error': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
+        return Response({'error': 'Invalid or expired verification code.'}, status=status.HTTP_400_BAD_REQUEST)
 
-    success, error_msg = verify_otp(user, code)
+    success, error_msg = verify_otp(user, code, purpose=EmailOTP.PURPOSE_SIGNUP)
     if not success:
         return Response({'error': error_msg}, status=status.HTTP_400_BAD_REQUEST)
 
     return Response({'message': 'Email verified successfully. You can now log in.'}, status=status.HTTP_200_OK)
 
+@throttle_scope("otp")
 @api_view(["POST"])
+@authentication_classes([])
 @permission_classes([AllowAny])
 @throttle_classes([ScopedRateThrottle])
 def resend_otp_api(request):
-    request.throttle_scope = 'otp'
-    email = request.data.get('email', '').strip()
+    email = str(request.data.get('email') or '').strip()
 
     if not email:
         return Response({'error': 'Email is required.'}, status=status.HTTP_400_BAD_REQUEST)
 
-    user = User.objects.filter(email__iexact=email).first()
-    if not user:
-        return Response({'error': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
+    user = User.objects.filter(email__iexact=email, is_active=False).first()
+    if user:
+        allowed, wait_seconds = can_resend(user, purpose=EmailOTP.PURPOSE_SIGNUP)
+        if not allowed:
+            return Response(
+                {'error': f'Please wait {wait_seconds} seconds before requesting a new OTP.'},
+                status=status.HTTP_429_TOO_MANY_REQUESTS
+            )
 
-    if user.is_active:
-        return Response({'error': 'Account is already verified.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            generate_otp(user)
+        except Exception:
+            logger.exception("Failed to resend OTP to %s", email)
+            return Response(
+                {'error': 'Failed to send verification code. Please try again later.'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
 
-    allowed, wait_seconds = can_resend(user)
-    if not allowed:
-        return Response(
-            {'error': f'Please wait {wait_seconds} seconds before requesting a new OTP.'},
-            status=status.HTTP_429_TOO_MANY_REQUESTS
-        )
-
-    generate_otp(user)
-    return Response({'message': 'A new OTP has been sent to your email.'}, status=status.HTTP_200_OK)
+    return Response(
+        {'message': 'If an unverified account exists for this email, a new verification code has been sent.'},
+        status=status.HTTP_200_OK,
+    )
 
 
 
+@throttle_scope("auth")
 @api_view(["GET", "POST"])
-@permission_classes([AllowAny])
+@permission_classes([IsAdmin])
 @throttle_classes([ScopedRateThrottle])
 def check_user_status(request):
-    request.throttle_scope = 'auth'
     email = (
         request.query_params.get("email")
         if request.method == "GET"
         else request.data.get("email")
     )
-    email = (email or "").strip()
+    email = str(email or "").strip()
 
     if not email:
         return Response({"error": "Email is required."}, status=status.HTTP_400_BAD_REQUEST)
@@ -218,75 +259,146 @@ def check_user_status(request):
     )
 
 
+@throttle_scope("auth")
 @api_view(["POST"])
 @authentication_classes([])
 @permission_classes([AllowAny])
+@throttle_classes([ScopedRateThrottle])
 def refresh_token_api(request):
     cookie_name = settings.SIMPLE_JWT.get('REFRESH_TOKEN_COOKIE', 'refresh_token')
-    refresh_token_str = (request.data.get('refresh') or request.COOKIES.get(cookie_name) or '').strip()
+    body_token = str(request.data.get('refresh') or '').strip()
+    cookie_token = str(request.COOKIES.get(cookie_name) or '').strip()
+    using_cookie = not body_token and bool(cookie_token)
+    refresh_token_str = body_token or cookie_token
 
     if not refresh_token_str:
         return Response({"error": "Refresh token is required."}, status=status.HTTP_400_BAD_REQUEST)
 
-    try:
-        refresh = RefreshToken(refresh_token_str)
-        user = User.objects.get(id=refresh["user_id"])
-    except (TokenError, KeyError, User.DoesNotExist):
-        return Response({"error": "Invalid or expired refresh token. Please log in again."}, status=status.HTTP_401_UNAUTHORIZED)
+    if using_cookie:
+        enforce_csrf(request)
 
-    if not user.is_active:
-        return Response({"error": "Account is inactive."}, status=status.HTTP_403_FORBIDDEN)
+    req_client_type, include_body_tokens = resolve_client_type(request)
+
+    try:
+        with transaction.atomic():
+            refresh = RefreshToken(refresh_token_str)
+
+            # Serialize concurrent rotation attempts against the OutstandingToken row.
+            if OutstandingToken is not None and BlacklistedToken is not None:
+                jti = refresh.get("jti")
+                outstanding = OutstandingToken.objects.select_for_update().filter(jti=jti).first()
+                if outstanding is None or BlacklistedToken.objects.filter(token_id=outstanding.id).exists():
+                    return clear_auth_cookies(
+                        Response(
+                            {"error": "Invalid or revoked refresh token. Please log in again."},
+                            status=status.HTTP_401_UNAUTHORIZED,
+                        )
+                    )
+
+            user = User.objects.get(id=refresh["user_id"])
+            if not user.is_active:
+                return clear_auth_cookies(
+                    Response({"error": "Account is inactive."}, status=status.HTTP_403_FORBIDDEN)
+                )
+
+            token_tv = refresh.get("tv")
+            if token_tv is None or int(token_tv) != get_user_token_version(user):
+                return clear_auth_cookies(
+                    Response(
+                        {"error": "Session has been revoked. Please log in again."},
+                        status=status.HTTP_401_UNAUTHORIZED,
+                    )
+                )
+
+            client_type = str(refresh.get("client") or req_client_type).strip().lower()
+            if client_type not in ("web", "mobile"):
+                client_type = "web"
+
+            session_started_at = refresh.get("session_started_at")
+            if is_session_expired(client_type, session_started_at):
+                refresh.blacklist()
+                return clear_auth_cookies(
+                    Response(
+                        {"error": "Session expired. Please sign in again."},
+                        status=status.HTTP_401_UNAUTHORIZED,
+                    )
+                )
+
+            refresh.blacklist()
+            new_refresh = mint_session_tokens(
+                user,
+                client_type=client_type,
+                session_started_at=int(session_started_at),
+            )
+    except (TokenError, KeyError, ValueError, User.DoesNotExist):
+        return clear_auth_cookies(
+            Response(
+                {"error": "Invalid or expired refresh token. Please log in again."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+        )
+    except DatabaseError:
+        logger.exception("Database error during refresh token rotation.")
+        return Response(
+            {"error": "Authentication service temporarily unavailable."},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
 
     user_payload = _serialize_user(user)
-    try:
-        refresh.blacklist()
-    except (AttributeError, DatabaseError):
-        pass
-    new_refresh = RefreshToken.for_user(user)
+    max_seconds = int(max_session_lifetime_for_client(client_type).total_seconds())
+    session_expires_at = int(new_refresh["session_started_at"]) + max_seconds
+    remaining_refresh_age = max(0, int(session_expires_at - now().timestamp()))
 
-    response = Response({
-        "access": str(new_refresh.access_token),
-        "refresh": str(new_refresh),
+    payload = {
         "user": user_payload,
         "role": user_payload["role"],
-    })
+        "session_expires_at": session_expires_at,
+    }
+    if include_body_tokens:
+        payload["access"] = str(new_refresh.access_token)
+        payload["refresh"] = str(new_refresh)
 
-    response.set_cookie(
-        settings.SIMPLE_JWT['ACCESS_TOKEN_COOKIE'],
+    response = Response(payload, status=status.HTTP_200_OK)
+    return set_auth_cookies(
+        response,
         str(new_refresh.access_token),
-        httponly=True,
-        samesite=settings.SIMPLE_JWT['SAMESITE'],
-        secure=settings.SIMPLE_JWT['COOKIE_SECURE'],
-        max_age=settings.SIMPLE_JWT['ACCESS_TOKEN_LIFETIME'].total_seconds(),
-    )
-    response.set_cookie(
-        settings.SIMPLE_JWT['REFRESH_TOKEN_COOKIE'],
         str(new_refresh),
-        httponly=True,
-        samesite=settings.SIMPLE_JWT['SAMESITE'],
-        secure=settings.SIMPLE_JWT['COOKIE_SECURE'],
-        max_age=settings.SIMPLE_JWT['REFRESH_TOKEN_LIFETIME'].total_seconds(),
+        request=request,
+        refresh_max_age=remaining_refresh_age,
     )
-    return response
 
+
+@throttle_scope("auth")
 @api_view(["POST"])
+@authentication_classes([])
 @permission_classes([AllowAny])
 @throttle_classes([ScopedRateThrottle])
 def logout_api(request):
-    request.throttle_scope = 'auth'
     refresh_cookie = settings.SIMPLE_JWT.get('REFRESH_TOKEN_COOKIE', 'refresh_token')
-    refresh_token_str = (request.data.get('refresh') or request.COOKIES.get(refresh_cookie) or '').strip()
+    body_token = str(request.data.get('refresh') or '').strip()
+    cookie_token = str(request.COOKIES.get(refresh_cookie) or '').strip()
+    using_cookie = not body_token and bool(cookie_token)
+
+    if using_cookie:
+        enforce_csrf(request)
+
+    refresh_token_str = body_token or cookie_token
     if refresh_token_str:
         try:
+            # Single-device logout blacklists only this device's refresh token so other active
+            # devices (e.g. a field tablet offline) are not unexpectedly kicked out.
             RefreshToken(refresh_token_str).blacklist()
-        except (AttributeError, DatabaseError, TokenError):
+        except TokenError:
             pass
+        except DatabaseError:
+            logger.exception("Database error blacklisting token during logout.")
+            return Response(
+                {"error": "Unable to complete logout right now. Please try again."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
     response = Response({"message": "Logged out successfully."}, status=status.HTTP_200_OK)
-    response.delete_cookie(settings.SIMPLE_JWT['ACCESS_TOKEN_COOKIE'])
-    response.delete_cookie(settings.SIMPLE_JWT['REFRESH_TOKEN_COOKIE'])
-    return response
-
+    return clear_auth_cookies(response)
 
 def _profile_response(user):
     payload = _serialize_user(user)
@@ -295,7 +407,7 @@ def _profile_response(user):
 
 def _update_profile(request):
     user = request.user
-    username = (request.data.get("username") or user.username).strip()
+    username = str(request.data.get("username") or user.username).strip()
     password = request.data.get("password")
 
     if not username:
@@ -309,6 +421,19 @@ def _update_profile(request):
     password_changed = False
 
     if password:
+        current_password = request.data.get("current_password")
+        if not current_password:
+            return Response(
+                {"error": "Current password is required to change your password."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not user.check_password(current_password):
+            return Response(
+                {"error": "Current password is incorrect."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         try:
             validate_password(password, user=user)
         except DjangoValidationError as exc:
@@ -323,13 +448,23 @@ def _update_profile(request):
     user.save(update_fields=update_fields)
 
     if password_changed:
-        return Response(
+        invalidate_user_sessions(user)
+        try:
+            revoke_user_tokens(user)
+        except DatabaseError:
+            logger.exception("Failed to revoke tokens after password change for user_id=%s", user.id)
+            return Response(
+                {"error": "Password saved, but failed to revoke existing sessions. Please contact support."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        response = Response(
             {
-                "message": "Profile updated successfully. Please sign in again.",
+                "message": "Profile and password updated successfully. Please sign in again.",
                 "user": _serialize_user(user),
                 "requires_reauth": True,
             }
         )
+        return clear_auth_cookies(response)
 
     return Response({"message": "Profile updated successfully.", "user": _serialize_user(user)})
 
@@ -350,5 +485,122 @@ def admin_profile(request):
     return _profile_response(request.user)
 
 
-# The mobile_ endpoints have been removed as part of the DRY refactoring.
-# The unified login_api, refresh_token_api, and logout_api now fully support both web and mobile clients!
+@throttle_scope("otp")
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@throttle_classes([ScopedRateThrottle])
+def request_password_reset_otp_api(request):
+    """
+    Generate and send a 6-digit OTP code to the user's email for password recovery.
+    """
+    email = str(request.data.get('email') or '').strip()
+
+    if not email:
+        return Response({'error': 'Email is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    user = User.objects.filter(email__iexact=email, is_active=True).first()
+    if user:
+        allowed, wait_seconds = can_resend(user, purpose=EmailOTP.PURPOSE_PASSWORD_RESET)
+        if not allowed:
+            return Response(
+                {'error': f'Please wait {wait_seconds} seconds before requesting a new code.'},
+                status=status.HTTP_429_TOO_MANY_REQUESTS
+            )
+        try:
+            generate_password_reset_otp(user)
+        except Exception:
+            logger.exception("Failed to send password reset OTP to %s", email)
+            return Response({'error': 'Failed to send reset code. Please try again later.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # Return success regardless to prevent user email enumeration
+    return Response({
+        'message': 'If an active account exists with this email, a 6-digit verification code has been sent.',
+        'email': email
+    }, status=status.HTTP_200_OK)
+
+
+@throttle_scope("otp")
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@throttle_classes([ScopedRateThrottle])
+def verify_password_reset_otp_api(request):
+    """
+    Check if the provided 6-digit password reset OTP is valid before advancing to the new password screen.
+    """
+    email = str(request.data.get('email') or '').strip()
+    otp_code = str(request.data.get('otp') or '').strip()
+
+    if not email or not otp_code:
+        return Response({'error': 'Email and OTP code are required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    user = User.objects.filter(email__iexact=email, is_active=True).first()
+    if not user:
+        return Response({'error': 'Invalid or expired code.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    success, error_msg = verify_otp(
+        user,
+        otp_code,
+        purpose=EmailOTP.PURPOSE_PASSWORD_RESET,
+        consume=False,
+    )
+    if not success:
+        return Response({'error': error_msg}, status=status.HTTP_400_BAD_REQUEST)
+
+    return Response({'message': 'Code verified successfully.'}, status=status.HTTP_200_OK)
+
+
+
+@throttle_scope("otp")
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@throttle_classes([ScopedRateThrottle])
+def verify_and_reset_password_api(request):
+    """
+    Verify 6-digit OTP code and set new password.
+    """
+    email = str(request.data.get('email') or '').strip()
+    otp_code = str(request.data.get('otp') or '').strip()
+    new_password = request.data.get('new_password', '')
+    confirm_password = request.data.get('confirm_password', '')
+
+    if not email or not otp_code or not new_password:
+        return Response({'error': 'Email, OTP code, and new password are required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if new_password != confirm_password:
+        return Response({'error': 'Passwords do not match.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    user = User.objects.filter(email__iexact=email, is_active=True).first()
+    if not user:
+        return Response({'error': 'Invalid or expired code.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        validate_password(new_password, user=user)
+    except DjangoValidationError as exc:
+        return Response({'error': ' '.join(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
+
+    success, error_msg = verify_otp(
+        user,
+        otp_code,
+        purpose=EmailOTP.PURPOSE_PASSWORD_RESET,
+    )
+    if not success:
+        return Response({'error': error_msg}, status=status.HTTP_400_BAD_REQUEST)
+
+    user.set_password(new_password)
+    user.save(update_fields=['password'])
+    invalidate_user_sessions(user)
+    try:
+        revoke_user_tokens(user)
+    except DatabaseError:
+        logger.exception("Failed to revoke tokens after password reset for user_id=%s", user.id)
+        return Response(
+            {'error': 'Password reset saved, but existing sessions could not be revoked right now.'},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+    response = Response({'message': 'Your password has been reset successfully. You can now log in.'}, status=status.HTTP_200_OK)
+    return clear_auth_cookies(response)
+

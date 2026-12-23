@@ -60,17 +60,19 @@ def update_student_with_clinical_data(student, payload, user):
     Updates student details and their baseline clinical visit data.
     Returns (success, error_data).
     """
-    if payload.get("school") and not payload.get("school_name"):
-        payload["school_name"] = payload.get("school")
+    clean_payload = dict(payload)
+    if clean_payload.get("school") and not clean_payload.get("school_name"):
+        clean_payload["school_name"] = clean_payload.get("school")
 
-    serializer = StudentWriteSerializer(student, data=payload, partial=True)
+    serializer = StudentWriteSerializer(student, data=clean_payload, partial=True)
     if serializer.is_valid():
         with transaction.atomic():
             serializer.save()
 
             baseline = ClinicalVisit.objects.filter(student=student, visit_type='BASELINE').first()
-            
-            if not baseline and any(k in payload for k in ['ocular', 'lifestyle', 'environment']):
+            section_keys = ('ocular', 'lifestyle', 'environment', 'history', 'awareness', 'dynamic_responses')
+
+            if not baseline and any(k in clean_payload for k in section_keys):
                 baseline = ClinicalVisit.objects.create(
                     student=student,
                     visit_type='BASELINE',
@@ -81,15 +83,23 @@ def update_student_with_clinical_data(student, payload, user):
 
             if baseline:
                 def update_section(model_class, serializer_class, data_key):
-                    if data_key in payload:
-                        sec_ser = serializer_class(data=payload[data_key], partial=True)
+                    if data_key in clean_payload and isinstance(clean_payload[data_key], dict):
+                        sec_ser = serializer_class(data=clean_payload[data_key], partial=True)
                         if sec_ser.is_valid(raise_exception=True):
                             model_class.objects.update_or_create(visit=baseline, defaults=sec_ser.validated_data)
 
                 update_section(OcularExamination, OcularExaminationSerializer, 'ocular')
                 update_section(LifestyleBehavior, LifestyleBehaviorSerializer, 'lifestyle')
                 update_section(EnvironmentalFactor, EnvironmentalFactorSerializer, 'environment')
-                
+                update_section(ClinicalHistory, ClinicalHistorySerializer, 'history')
+                update_section(AwarenessSafety, AwarenessSafetySerializer, 'awareness')
+
+                if isinstance(clean_payload.get('dynamic_responses'), dict):
+                    merged = dict(baseline.dynamic_responses or {})
+                    merged.update(clean_payload['dynamic_responses'])
+                    baseline.dynamic_responses = merged
+                    baseline.save(update_fields=['dynamic_responses'])
+
                 update_next_follow_up_date(baseline)
         
         return True, None

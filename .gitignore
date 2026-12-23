@@ -1,7 +1,46 @@
+# Environment & secrets
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.jks
+*.keystore
+key.properties
+google-services.json
+
+# Python / Django
 .venv/
 venv/
 env/
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
 db.sqlite3
+*.sqlite3
+backend/db.sqlite3
+backend/audit.log
+*.log
+staticfiles/
+backend/staticfiles/
+
+# Uploaded & exported data (may contain PII)
+media/
+backend/media/
+
+# Dart / Flutter / IDE caches & local artifacts
+.dart-tool/
+.dartServer/
+.dart_tool/
+.vscode/
+.idea/
+.widget_preview/
+build/
+mobile/build/
+mobile/.dart_tool/
+/Dart/
+/lib/
+
+# Knowledge graph outputs & temp archives
+graphify-out/
+*.zip

@@ -1,7 +1,7 @@
 """Email OTP model and service for signup verification."""
 
 import logging
-import random
+import secrets
 import string
 
 from django.conf import settings
@@ -25,12 +25,24 @@ OTP_RESEND_COOLDOWN_SECONDS = 60
 # ─── Model ───────────────────────────────────────────────────────────────────
 
 class EmailOTP(models.Model):
-    """A one-time password sent via email for signup verification."""
+    """A one-time password sent via email for signup verification or password reset."""
+
+    PURPOSE_SIGNUP = 'signup'
+    PURPOSE_PASSWORD_RESET = 'password_reset'
+    PURPOSE_CHOICES = [
+        (PURPOSE_SIGNUP, 'Signup Verification'),
+        (PURPOSE_PASSWORD_RESET, 'Password Reset'),
+    ]
 
     user = models.ForeignKey(
         User,
         on_delete=models.CASCADE,
         related_name='otps',
+    )
+    purpose = models.CharField(
+        max_length=20,
+        choices=PURPOSE_CHOICES,
+        default=PURPOSE_SIGNUP,
     )
     code = models.CharField(max_length=OTP_LENGTH)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -41,11 +53,11 @@ class EmailOTP(models.Model):
     class Meta:
         ordering = ['-created_at']
         indexes = [
-            models.Index(fields=['user', '-created_at']),
+            models.Index(fields=['user', 'purpose', '-created_at']),
         ]
 
     def __str__(self):
-        return f"OTP for {self.user} (used={self.is_used})"
+        return f"OTP({self.purpose}) for {self.user} (used={self.is_used})"
 
     @property
     def is_expired(self):
@@ -59,111 +71,158 @@ class EmailOTP(models.Model):
 # ─── Service functions ───────────────────────────────────────────────────────
 
 def _generate_code() -> str:
-    """Generate a random 6-digit numeric OTP code."""
-    return ''.join(random.choices(string.digits, k=OTP_LENGTH))
+    """Generate a cryptographically secure 6-digit numeric OTP code."""
+    return ''.join(secrets.choice(string.digits) for _ in range(OTP_LENGTH))
 
 
-def generate_otp(user) -> EmailOTP:
+def _create_and_send_otp(
+    user,
+    *,
+    purpose: str,
+    subject: str,
+    message_template: str,
+    log_context: str,
+) -> EmailOTP:
+    """Create a fresh OTP without holding DB locks across SMTP network I/O.
+
+    Prior unused OTPs for the same purpose remain valid if SMTP fails, and the
+    unsent row is deleted so callers can safely retry.
     """
-    Create a new OTP for the given user, invalidate any previous unused OTPs,
-    and send the code via email.
-
-    Returns the created EmailOTP instance.
-    """
-    # Invalidate all previous unused OTPs for this user
-    EmailOTP.objects.filter(user=user, is_used=False).update(is_used=True)
-
     code = _generate_code()
     otp = EmailOTP.objects.create(
         user=user,
+        purpose=purpose,
         code=code,
         expires_at=now() + timedelta(minutes=OTP_EXPIRY_MINUTES),
     )
-
-    # Send the email
-    subject = 'Myopia Study — Verify your email'
-    message = (
-        f'Hi {user.first_name or user.username},\n\n'
-        f'Your verification code is: {code}\n\n'
-        f'This code expires in {OTP_EXPIRY_MINUTES} minutes.\n\n'
-        f'If you did not sign up for the Myopia Study app, please ignore this email.'
-    )
-
     try:
         send_mail(
             subject=subject,
-            message=message,
+            message=message_template.format(
+                recipient=user.first_name or user.username,
+                code=code,
+                expiry=OTP_EXPIRY_MINUTES,
+            ),
             from_email=settings.DEFAULT_FROM_EMAIL,
             recipient_list=[user.email],
             fail_silently=False,
         )
-        logger.info("OTP email sent to %s", user.email)
+        logger.info("%s email sent to %s", log_context, user.email)
     except Exception:
-        logger.exception("Failed to send OTP email to %s", user.email)
+        EmailOTP.objects.filter(pk=otp.pk).delete()
+        logger.exception("Failed to send %s email to %s", log_context, user.email)
         raise
 
+    with transaction.atomic():
+        EmailOTP.objects.filter(
+            user=user,
+            purpose=purpose,
+            is_used=False,
+        ).exclude(pk=otp.pk).update(is_used=True)
     return otp
 
 
-def verify_otp(user, code: str) -> tuple[bool, str | None]:
-    """
-    Validate an OTP code for the given user.
-
-    Returns (success, error_message).
-    On success, activates the user account and marks email as verified.
-    """
-    otp = (
-        EmailOTP.objects
-        .filter(user=user, is_used=False)
-        .order_by('-created_at')
-        .first()
+def generate_otp(user) -> EmailOTP:
+    """Create and email a signup-verification OTP, invalidating older signup OTPs on send."""
+    return _create_and_send_otp(
+        user,
+        purpose=EmailOTP.PURPOSE_SIGNUP,
+        subject='Myopia Study — Verify your email',
+        message_template=(
+            'Hi {recipient},\n\n'
+            'Your verification code is: {code}\n\n'
+            'This code expires in {expiry} minutes.\n\n'
+            'If you did not sign up for the Myopia Study app, please ignore this email.'
+        ),
+        log_context='OTP',
     )
 
-    if otp is None:
-        return False, 'No pending OTP found. Please request a new one.'
 
-    if otp.is_locked:
-        return False, 'Too many failed attempts. Please request a new OTP.'
+def generate_password_reset_otp(user) -> EmailOTP:
+    """Create and email a password-reset OTP, invalidating older reset OTPs on send."""
+    return _create_and_send_otp(
+        user,
+        purpose=EmailOTP.PURPOSE_PASSWORD_RESET,
+        subject='Myopia Study — Password Reset Code',
+        message_template=(
+            'Hi {recipient},\n\n'
+            'Your password reset verification code is: {code}\n\n'
+            'This code expires in {expiry} minutes.\n\n'
+            'If you did not request a password reset, please ignore this email or contact study support.'
+        ),
+        log_context='Password reset OTP',
+    )
 
-    if otp.is_expired:
-        return False, 'OTP has expired. Please request a new one.'
 
-    if otp.code != code.strip():
-        otp.attempts += 1
-        otp.save(update_fields=['attempts'])
-        remaining = OTP_MAX_ATTEMPTS - otp.attempts
-        if remaining <= 0:
-            return False, 'Too many failed attempts. Please request a new OTP.'
-        return False, f'Invalid OTP. {remaining} attempt(s) remaining.'
-
-    # Success — activate the user
+def verify_otp(
+    user,
+    code: str,
+    *,
+    purpose: str = EmailOTP.PURPOSE_SIGNUP,
+    consume: bool = True,
+) -> tuple[bool, str | None]:
+    """
+    Validate a purpose-scoped OTP code for the given user with atomic row locking.
+    Prevents race conditions, brute-force bypasses, cross-flow reuse, and timing attacks.
+    When `consume=False`, checks validity without consuming the OTP or activating the user.
+    """
     with transaction.atomic():
-        otp.is_used = True
-        otp.save(update_fields=['is_used'])
+        # select_for_update() acquires an exclusive lock on this OTP row
+        otp = (
+            EmailOTP.objects
+            .select_for_update()
+            .filter(user=user, purpose=purpose, is_used=False)
+            .order_by('-created_at')
+            .first()
+        )
 
-        user.is_active = True
-        user.save(update_fields=['is_active'])
+        if otp is None:
+            return False, 'No pending OTP found. Please request a new one.'
 
-        profile = getattr(user, 'profile', None)
-        if profile:
-            profile.email_verified = True
-            profile.save(update_fields=['email_verified'])
+        if otp.is_locked:
+            return False, 'Too many failed attempts. Please request a new OTP.'
+
+        if otp.is_expired:
+            return False, 'OTP has expired. Please request a new one.'
+
+        # Constant-time comparison prevents timing attacks
+        if not secrets.compare_digest(otp.code, code.strip()):
+            # Atomic in-database increment
+            EmailOTP.objects.filter(id=otp.id).update(attempts=models.F('attempts') + 1)
+            otp.refresh_from_db(fields=['attempts'])
+            remaining = OTP_MAX_ATTEMPTS - otp.attempts
+            if remaining <= 0:
+                return False, 'Too many failed attempts. Please request a new OTP.'
+            return False, f'Invalid OTP. {remaining} attempt(s) remaining.'
+
+        if consume:
+            otp.is_used = True
+            otp.save(update_fields=['is_used'])
+
+            if purpose == EmailOTP.PURPOSE_SIGNUP:
+                if not user.is_active:
+                    user.is_active = True
+                    user.save(update_fields=['is_active'])
+
+                profile = getattr(user, 'profile', None)
+                if profile and not profile.email_verified:
+                    profile.email_verified = True
+                    profile.save(update_fields=['email_verified'])
 
     return True, None
 
 
-def can_resend(user) -> tuple[bool, int]:
+def can_resend(user, *, purpose: str | None = None) -> tuple[bool, int]:
     """
     Check if enough time has passed since the last OTP was sent.
 
     Returns (allowed, seconds_remaining).
     """
-    latest = (
-        EmailOTP.objects
-        .filter(user=user)
-        .order_by('-created_at')
-        .first()
-    )
+    with transaction.atomic():
+        qs = EmailOTP.objects.select_for_update().filter(user=user)
+        if purpose is not None:
+            qs = qs.filter(purpose=purpose)
+        latest = qs.order_by('-created_at').first()
 
     if latest is None:
         return True, 0

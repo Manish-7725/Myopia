@@ -3,7 +3,7 @@ from django.db import models
 from simple_history.models import HistoricalRecords
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
-from django.db.models.signals import post_save
+from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 from django.core.cache import cache
 
@@ -296,3 +296,12 @@ def invalidate_face_encoding_cache(sender, instance, created, **kwargs):
         import logging
         logger = logging.getLogger('face_recognition')
         logger.debug(f"Cache invalidated for student {instance.student_id}")
+
+
+@receiver(post_delete, sender=Student)
+def invalidate_face_encoding_cache_on_delete(sender, instance, **kwargs):
+    """Invalidate face encoding cache when a student is deleted."""
+    cache.delete('face_encodings_dict')
+    import logging
+    logger = logging.getLogger('face_recognition')
+    logger.debug(f"Cache invalidated after deleting student {instance.student_id}")

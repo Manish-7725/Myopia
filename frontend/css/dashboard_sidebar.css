@@ -93,3 +93,158 @@
     border-top-color: #dfebf5 !important;
     background: rgba(255, 255, 255, 0.7);
 }
+
+/* ==========================================================================
+   SHARED DARK MODE STYLES (Sidebar, Modals, SweetAlert)
+   ========================================================================== */
+
+:root[data-theme="dark"] #sidebar,
+body.dark-mode #sidebar {
+    background: linear-gradient(180deg, #112739 0%, #0b2032 100%) !important;
+    border-right-color: #1f425d !important;
+}
+
+:root[data-theme="dark"] #sidebar.show,
+body.dark-mode #sidebar.show {
+    box-shadow: 16px 0 48px rgba(0, 0, 0, 0.5) !important;
+}
+
+:root[data-theme="dark"] .sidebar-overlay,
+body.dark-mode .sidebar-overlay {
+    background: rgba(0, 0, 0, 0.6) !important;
+}
+
+:root[data-theme="dark"] #sidebar .btn-close-sidebar,
+body.dark-mode #sidebar .btn-close-sidebar {
+    color: #7693a9 !important;
+    background: rgba(20, 47, 68, 0.92) !important;
+    border-color: #2b5774 !important;
+}
+
+:root[data-theme="dark"] #sidebar .sidebar-brand,
+body.dark-mode #sidebar .sidebar-brand {
+    color: #e9f4ff !important;
+}
+
+:root[data-theme="dark"] .sidebar-brand-icon,
+body.dark-mode .sidebar-brand-icon {
+    background: linear-gradient(135deg, #1d6a99, #2793db) !important;
+}
+
+:root[data-theme="dark"] #sidebar .sidebar-heading,
+body.dark-mode #sidebar .sidebar-heading {
+    color: #7693a9 !important;
+}
+
+:root[data-theme="dark"] #sidebar .nav-link,
+body.dark-mode #sidebar .nav-link {
+    color: #9cb6ca !important;
+}
+
+:root[data-theme="dark"] #sidebar .nav-link:hover,
+body.dark-mode #sidebar .nav-link:hover {
+    background: #132d42 !important;
+    color: #42a6e7 !important;
+    border-color: #2b5774 !important;
+}
+
+:root[data-theme="dark"] #sidebar .nav-link.active,
+body.dark-mode #sidebar .nav-link.active {
+    background: linear-gradient(135deg, #16354d, #112739) !important;
+    color: #6eb3e4 !important;
+    border-color: #27506d !important;
+    box-shadow: 0 6px 14px rgba(0, 0, 0, 0.25) !important;
+}
+
+:root[data-theme="dark"] #sidebar .mt-auto,
+:root[data-theme="dark"] #sidebar .sidebar-footer,
+body.dark-mode #sidebar .mt-auto,
+body.dark-mode #sidebar .sidebar-footer {
+    border-top-color: #1f425d !important;
+    background: rgba(17, 39, 57, 0.85) !important;
+    color: #e9f4ff !important;
+}
+
+/* Modals & Bootstrap Utility Overrides */
+:root[data-theme="dark"] .bg-light,
+body.dark-mode .bg-light {
+    background-color: #0f172a !important;
+    color: #f1f5f9 !important;
+}
+
+:root[data-theme="dark"] .modal-header.bg-light,
+:root[data-theme="dark"] .modal-header.bg-white,
+body.dark-mode .modal-header.bg-light,
+body.dark-mode .modal-header.bg-white {
+    background-color: #1e293b !important;
+    border-color: #334155 !important;
+    color: #f1f5f9 !important;
+}
+
+:root[data-theme="dark"] .modal-body.bg-light,
+body.dark-mode .modal-body.bg-light {
+    background-color: #0f172a !important;
+    color: #f1f5f9 !important;
+}
+
+:root[data-theme="dark"] .modal-footer.bg-light,
+:root[data-theme="dark"] .modal-footer.bg-white,
+body.dark-mode .modal-footer.bg-light,
+body.dark-mode .modal-footer.bg-white {
+    background-color: #1e293b !important;
+    border-color: #334155 !important;
+    color: #f1f5f9 !important;
+}
+
+:root[data-theme="dark"] .modal-content,
+body.dark-mode .modal-content {
+    background-color: #1e293b !important;
+    border-color: #334155 !important;
+    color: #f1f5f9 !important;
+}
+
+:root[data-theme="dark"] .modal-content .card,
+body.dark-mode .modal-content .card {
+    background-color: #162334 !important;
+    border-color: #2a3d52 !important;
+    color: #f1f5f9 !important;
+}
+
+:root[data-theme="dark"] .modal-content .form-control,
+body.dark-mode .modal-content .form-control {
+    background-color: #0f172a !important;
+    border-color: #334155 !important;
+    color: #f1f5f9 !important;
+}
+
+:root[data-theme="dark"] .modal-content .input-group-text,
+body.dark-mode .modal-content .input-group-text {
+    background-color: #1e293b !important;
+    border-color: #334155 !important;
+    color: #94a3b8 !important;
+}
+
+:root[data-theme="dark"] .modal-content .text-dark,
+body.dark-mode .modal-content .text-dark {
+    color: #f1f5f9 !important;
+}
+
+:root[data-theme="dark"] .modal-content .btn-close,
+body.dark-mode .modal-content .btn-close {
+    filter: invert(1) grayscale(100%) brightness(200%);
+}
+
+/* SweetAlert2 Dark Mode */
+:root[data-theme="dark"] .swal2-popup,
+body.dark-mode .swal2-popup {
+    background-color: #1e293b !important;
+    border: 1px solid #334155 !important;
+    color: #f1f5f9 !important;
+}
+
+:root[data-theme="dark"] .swal2-title,
+:root[data-theme="dark"] .swal2-html-container,
+body.dark-mode .swal2-title,
+body.dark-mode .swal2-html-container {
+    color: #f1f5f9 !important;
+}

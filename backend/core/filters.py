@@ -1,9 +1,12 @@
 """Utility classes and functions for the API (Filters, Pagination, etc.)."""
 
+from datetime import date
+
 import django_filters
 from django.contrib.auth import get_user_model
 from django.db.models import Q
 from django.utils.timezone import localdate
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.pagination import PageNumberPagination
 
 from backend.clinic.models import ClinicalVisit
@@ -33,6 +36,13 @@ class UserFilter(django_filters.FilterSet):
             return queryset.filter(is_active=False)
         return queryset
 
+def _parse_iso_date_param(raw_value: str, param_name: str) -> date:
+    try:
+        return date.fromisoformat(raw_value.strip())
+    except ValueError:
+        raise DRFValidationError({param_name: f"Invalid date format for '{param_name}'. Expected YYYY-MM-DD."})
+
+
 def apply_common_filters(queryset, request, search_fields=None):
     """
     Helper to apply standard filters (search, date range, status) to a queryset.
@@ -54,9 +64,11 @@ def apply_common_filters(queryset, request, search_fields=None):
     date_field = 'visit_date' if model == ClinicalVisit else 'created_at__date'
 
     if from_date:
-        queryset = queryset.filter(**{f"{date_field}__gte": from_date})
+        parsed_from = _parse_iso_date_param(from_date, 'from_date')
+        queryset = queryset.filter(**{f"{date_field}__gte": parsed_from})
     if to_date:
-        queryset = queryset.filter(**{f"{date_field}__lte": to_date})
+        parsed_to = _parse_iso_date_param(to_date, 'to_date')
+        queryset = queryset.filter(**{f"{date_field}__lte": parsed_to})
 
     # Status
     status = request.GET.get('status', '').strip()
@@ -68,7 +80,7 @@ def apply_common_filters(queryset, request, search_fields=None):
 
 
 def apply_followup_status_filters(queryset, raw_status, *, date_field='visit_date'):
-    """Apply follow-up specific status filters using visit dates when appropriate."""
+    """Apply follow-up specific status filters consistently across date and status."""
     status = (raw_status or '').strip().lower()
     if not status:
         return queryset
@@ -78,8 +90,8 @@ def apply_followup_status_filters(queryset, raw_status, *, date_field='visit_dat
     if status in {'scheduled', 'due', 'upcoming'}:
         return queryset.filter(**{f'{date_field}__gte': today})
     if status == 'overdue':
-        return queryset.filter(**{f'{date_field}__lt': today})
+        return queryset.filter(**{f'{date_field}__lt': today}).exclude(status__in=['validated', 'locked'])
     if status == 'completed':
-        return queryset.filter(**{f'{date_field}': today})
+        return queryset.filter(status__in=['submitted', 'validated', 'locked'])
 
     return queryset.filter(status__iexact=raw_status)

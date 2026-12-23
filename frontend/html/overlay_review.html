@@ -55,6 +55,60 @@
         gap: 0.75rem;
         flex-shrink: 0;
     }
+
+    /* Dark Mode Support for Review Overlay */
+    body.dark-mode .review-box,
+    :root[data-theme="dark"] .review-box {
+        background: #0f172a !important;
+        border: 1px solid #334155 !important;
+        color: #f1f5f9 !important;
+        box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5) !important;
+    }
+
+    body.dark-mode .review-header,
+    body.dark-mode .review-footer,
+    :root[data-theme="dark"] .review-header,
+    :root[data-theme="dark"] .review-footer {
+        background: #1e293b !important;
+        border-color: #334155 !important;
+        color: #f1f5f9 !important;
+    }
+
+    body.dark-mode .review-header h5,
+    :root[data-theme="dark"] .review-header h5 {
+        color: #f1f5f9 !important;
+    }
+
+    body.dark-mode .review-header .btn-close,
+    :root[data-theme="dark"] .review-header .btn-close {
+        filter: invert(1) grayscale(100%) brightness(200%);
+    }
+
+    body.dark-mode .review-body .bg-white,
+    :root[data-theme="dark"] .review-body .bg-white {
+        background-color: #1e293b !important;
+        border-color: #334155 !important;
+        color: #f1f5f9 !important;
+    }
+
+    body.dark-mode .review-body h4,
+    body.dark-mode .review-body h6,
+    body.dark-mode .review-body .text-dark,
+    :root[data-theme="dark"] .review-body h4,
+    :root[data-theme="dark"] .review-body h6,
+    :root[data-theme="dark"] .review-body .text-dark {
+        color: #f1f5f9 !important;
+    }
+
+    body.dark-mode .review-body .border-bottom,
+    :root[data-theme="dark"] .review-body .border-bottom {
+        border-color: #334155 !important;
+    }
+
+    body.dark-mode .review-body .border-light,
+    :root[data-theme="dark"] .review-body .border-light {
+        border-color: #334155 !important;
+    }
 </style>
 
 <!-- Review Overlay (Custom) -->

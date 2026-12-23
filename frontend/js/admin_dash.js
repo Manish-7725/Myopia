@@ -19,7 +19,7 @@ document.addEventListener('DOMContentLoaded', function () {
             confirmBtn.textContent = confirmText;
             confirmBtn.className = `btn btn-${variant}`;
 
-            const modal = new window.bootstrap.Modal(modalEl);
+            const modal = window.bootstrap.Modal.getOrCreateInstance(modalEl);
             let resolved = false;
 
             const handleConfirm = () => { resolved = true; modal.hide(); resolve(true); };
@@ -101,9 +101,9 @@ document.addEventListener('DOMContentLoaded', function () {
         `https://ui-avatars.com/api/?name=${encodeURIComponent(name || 'User')}&background=0ea5e9&color=fff&size=128`;
 
     const getUserStatusVisual = (user) => {
-        if (user.is_active && user.last_login) return { cls: 'bg-success-subtle text-success border border-success-subtle', dot: 'bg-success', label: 'Active' };
-        if (user.approval_status === CONSTANTS.STATUS.PENDING) return { cls: 'bg-warning-subtle text-warning border border-warning-subtle', dot: 'bg-warning', label: 'Pending' };
-        if (user.approval_status === CONSTANTS.STATUS.REJECTED) return { cls: 'bg-danger-subtle text-danger border border-danger-subtle', dot: 'bg-danger', label: 'Rejected' };
+        if (user.is_active) return { cls: 'bg-success-subtle text-success border border-success-subtle', dot: 'bg-success', label: 'Active' };
+        if (user.email_verified === false) return { cls: 'bg-warning-subtle text-warning border border-warning-subtle', dot: 'bg-warning', label: 'Pending' };
+        if (user.email_verified === true) return { cls: 'bg-danger-subtle text-danger border border-danger-subtle', dot: 'bg-danger', label: 'Blocked' };
         return { cls: 'bg-secondary-subtle text-secondary border border-secondary-subtle', dot: 'bg-secondary', label: 'Inactive' };
     };
 
@@ -112,7 +112,7 @@ document.addEventListener('DOMContentLoaded', function () {
         try {
             // Fetch user data from API before accessing properties
             const user = await makeApiRequest(`${API_BASE_URL}/admin/profile/`);
-            
+
             const name = user.username || 'User';
             const role = user.role || 'Admin';
             const avatarUrl = `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=0ea5e9&color=fff&size=128`;
@@ -135,13 +135,79 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     };
 
+    const updateAdminNotifications = (summaryData) => {
+        const badgeEl = $('adminNotificationBadge');
+        const listEl = $('adminNotificationsList');
+        if (!badgeEl || !listEl || !summaryData) return;
+
+        const pendingUsers = Number(summaryData.pending_users || 0);
+        const flaggedRecords = Number(summaryData.flagged_records || 0);
+        const missedFollowups = Number(summaryData.missed_followups || 0);
+        const totalAlerts = pendingUsers + flaggedRecords + missedFollowups;
+
+        if (totalAlerts > 0) {
+            badgeEl.textContent = totalAlerts > 99 ? '99+' : String(totalAlerts);
+            badgeEl.classList.remove('d-none');
+        } else {
+            badgeEl.textContent = '0';
+            badgeEl.classList.add('d-none');
+        }
+
+        listEl.innerHTML = '';
+        if (totalAlerts === 0) {
+            listEl.appendChild(createEl('div', {
+                class: 'p-3 text-center text-muted small',
+                text: 'No active operational alerts'
+            }));
+            return;
+        }
+
+        const alerts = [
+            pendingUsers > 0 && { text: `${pendingUsers} pending clinician approval(s)`, target: 'users', cls: 'text-primary' },
+            flaggedRecords > 0 && { text: `${flaggedRecords} flagged student/visit record(s)`, target: 'patients', cls: 'text-warning' },
+            missedFollowups > 0 && { text: `${missedFollowups} overdue follow-up(s)`, target: 'followups', cls: 'text-danger' }
+        ].filter(Boolean);
+
+        alerts.forEach((item) => {
+            listEl.appendChild(createEl('a', {
+                href: '#',
+                class: `dropdown-item small py-2 ${item.cls}`,
+                dataset: { action: 'showSection', target: item.target },
+                text: item.text
+            }));
+        });
+    };
+
     const fetchDashboardSummary = async () => {
         try {
             const summaryData = await makeApiRequest(`${API_BASE_URL}/admin/overview/`);
-            setText('totalUsers', summaryData.total_users || '0');
-            setText('totalStudents', summaryData.total_students || '0');
-            setText('activeClinicians', summaryData.active_users_today || '0');
-            setText('formsSubmittedToday', summaryData.forms_submitted_today || '0');
+            const totalUsers = summaryData.total_users ?? 0;
+            const totalStudents = summaryData.total_students ?? 0;
+            const activeClinicians = summaryData.active_users_today ?? 0;
+            const formsToday = summaryData.forms_submitted_today ?? 0;
+            const flaggedRecords = summaryData.flagged_records ?? 0;
+            const completeness = summaryData.data_completeness ?? 0;
+            const totalVisits = summaryData.total_visits ?? 0;
+            const dueThisWeek = summaryData.due_this_week ?? 0;
+            const missedFollowups = summaryData.missed_followups ?? 0;
+            const followupsDue = summaryData.followups_due ?? (dueThisWeek + missedFollowups);
+            const pendingUsers = summaryData.pending_users ?? 0;
+            const newUsersWeek = summaryData.new_users_this_week ?? 0;
+            const newStudentsWeek = summaryData.students_added_this_week ?? 0;
+
+            setText('totalUsers', String(totalUsers));
+            setText('totalUsersTrend', pendingUsers > 0 ? `${pendingUsers} pending` : `+${newUsersWeek} this wk`);
+            setText('totalStudents', String(totalStudents));
+            setText('studentsTrend', `+${newStudentsWeek} this week`);
+            setText('activeClinicians', String(activeClinicians));
+            setText('formsSubmittedToday', String(formsToday));
+            setText('flaggedRecords', String(flaggedRecords));
+            setText('dataCompleteness', `${completeness}%`);
+            setText('dataCompletenessTrend', `${totalVisits} visits`);
+            setText('followupsDue', String(followupsDue));
+            setText('followupsDueTrend', `${missedFollowups} overdue • ${dueThisWeek} due`);
+
+            updateAdminNotifications(summaryData);
         } catch (error) {
             console.error('Error in fetchDashboardSummary:', error);
         }
@@ -168,7 +234,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
         items.forEach(item => {
             const initials = (item.student_name || 'NA').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
-            const timeLabel = item.next_visit_time || item.last_visit_date || '—';
+            const scheduleLabel = item.next_visit_time
+                ? formatTime(item.next_visit_time)
+                : formatDate(item.last_visit_date);
             const priority = (item.status || '').toLowerCase();
             let tagClass = 'safe';
             let tagText = 'Routine';
@@ -180,7 +248,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     createEl('div', { class: 'avatar-img rounded-3 bg-soft-blue d-flex align-items-center justify-content-center text-primary fw-bold' }, initials),
                     createEl('div', {},
                         createEl('div', { class: 'fw-bold', text: item.student_name || 'Unknown' }),
-                        createEl('div', { class: 'text-muted small', text: `${item.school_name || 'School n/a'} • ${formatTime(timeLabel)}` })
+                        createEl('div', { class: 'text-muted small', text: `${item.school_name || 'School n/a'} • ${scheduleLabel}` })
                     ),
                     createEl('span', { class: `tag ${tagClass}`, text: tagText })
                 )
@@ -286,12 +354,9 @@ document.addEventListener('DOMContentLoaded', function () {
             fetchRecentActivity(); // Or a specific fetchAllActivities call if implemented
         }
 
-        if (clickedLink) {
-            if (clickedLink instanceof HTMLElement) {
-                clickedLink.classList.add('active');
-            }
+        if (clickedLink instanceof HTMLElement && clickedLink.closest('#sidebar .nav-link')) {
+            clickedLink.classList.add('active');
         } else {
-            // Try to find the link corresponding to this section and activate it
             const link = document.querySelector(`#nav-${sectionId}-link`);
             if (link) link.classList.add('active');
         }
@@ -307,14 +372,16 @@ document.addEventListener('DOMContentLoaded', function () {
     const openEditProfile = async () => {
         if (typeof window.bootstrap === 'undefined') return;
         const modalEl = document.getElementById('profileModal');
-        if (!profileModalInstance) profileModalInstance = new window.bootstrap.Modal(modalEl);
+        if (!profileModalInstance) profileModalInstance = window.bootstrap.Modal.getOrCreateInstance(modalEl);
 
         // Load current profile data
         try {
             const data = await makeApiRequest(`${API_BASE_URL}/admin/profile/`);
             if (data) {
-                document.getElementById('profileEmail').value = data.email;
-                document.getElementById('profileUsername').value = data.username;
+                document.getElementById('profileEmail').value = data.email || '';
+                document.getElementById('profileUsername').value = data.username || '';
+                const currentPwdEl = document.getElementById('profileCurrentPassword');
+                if (currentPwdEl) currentPwdEl.value = '';
                 document.getElementById('profilePassword').value = ''; // Reset password field
                 profileModalInstance.show();
             }
@@ -325,16 +392,24 @@ document.addEventListener('DOMContentLoaded', function () {
     };
 
     const submitProfileUpdate = async () => {
-        const username = document.getElementById('profileUsername').value;
+        const username = document.getElementById('profileUsername').value.trim();
+        const currentPassword = document.getElementById('profileCurrentPassword')?.value || '';
         const password = document.getElementById('profilePassword').value;
 
         if (!username) {
             showToast('Username is required', 'warning');
             return;
         }
+        if (password && !currentPassword) {
+            showToast('Current password is required to set a new password', 'warning');
+            return;
+        }
 
         const payload = { username };
-        if (password) payload.password = password;
+        if (password) {
+            payload.current_password = currentPassword;
+            payload.password = password;
+        }
 
         try {
             const res = await makeApiRequest(`${API_BASE_URL}/admin/profile/`, {
@@ -346,7 +421,11 @@ document.addEventListener('DOMContentLoaded', function () {
             if (res && res.message) {
                 showToast(res.message, 'success');
                 if (profileModalInstance) profileModalInstance.hide();
-                fetchUserProfile(); // Refresh sidebar/navbar
+                if (res.requires_reauth) {
+                    setTimeout(() => window.Auth?.logoutUser({ redirectTo: '/login/' }), 1200);
+                } else {
+                    fetchUserProfile(); // Refresh sidebar/navbar
+                }
             }
         } catch (e) {
             console.error("Profile update failed", e);
@@ -354,19 +433,111 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     };
 
+    const openPreferences = () => {
+        if (typeof window.bootstrap === 'undefined') return;
+        const modalEl = $('preferencesModal');
+        if (modalEl) window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    };
+
+    const formatLocalIsoDate = (dt) => {
+        const y = dt.getFullYear();
+        const m = String(dt.getMonth() + 1).padStart(2, '0');
+        const d = String(dt.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+    };
+
+    const syncExportModalControls = () => {
+        const datasetType = $('exportDatasetType')?.value || 'standard';
+        const formatSelect = $('exportFormat');
+        if (!formatSelect) return;
+
+        if (datasetType === 'ml-ready') {
+            formatSelect.value = 'csv';
+            formatSelect.disabled = true;
+        } else {
+            formatSelect.disabled = false;
+        }
+    };
+
+    const applyExportQuickRange = (preset) => {
+        const fromEl = $('exportDateFrom');
+        const toEl = $('exportDateTo');
+        if (!fromEl || !toEl) return;
+
+        const nowDate = new Date();
+        const today = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate());
+        let fromDate = null;
+        let toDate = new Date(today);
+
+        switch (preset) {
+            case 'today':
+                fromDate = new Date(today);
+                break;
+            case '7days':
+                fromDate = new Date(today);
+                fromDate.setDate(today.getDate() - 6);
+                break;
+            case '30days':
+                fromDate = new Date(today);
+                fromDate.setDate(today.getDate() - 29);
+                break;
+            case 'thisMonth':
+                fromDate = new Date(today.getFullYear(), today.getMonth(), 1);
+                break;
+            case 'lastMonth':
+                fromDate = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+                toDate = new Date(today.getFullYear(), today.getMonth(), 0);
+                break;
+            case 'all':
+                fromEl.value = '';
+                toEl.value = '';
+                return;
+            default:
+                return;
+        }
+
+        fromEl.value = formatLocalIsoDate(fromDate);
+        toEl.value = formatLocalIsoDate(toDate);
+    };
+
+    $('exportDatasetType')?.addEventListener('change', syncExportModalControls);
+    $('exportQuickRange')?.addEventListener('change', (e) => applyExportQuickRange(e.target.value));
+
     const downloadCleanDataset = async () => {
         try {
-            const format = document.getElementById('exportFormat')?.value || 'excel';
-            const dateFrom = document.getElementById('exportDateFrom')?.value || '';
-            const dateTo = document.getElementById('exportDateTo')?.value || '';
+            const datasetType = $('exportDatasetType')?.value || 'standard';
+            const isMlReady = datasetType === 'ml-ready';
+            const format = isMlReady ? 'csv' : ($('exportFormat')?.value || 'excel');
+            const dateFrom = $('exportDateFrom')?.value || '';
+            const dateTo = $('exportDateTo')?.value || '';
+            const selectedSections = Array.from(
+                document.querySelectorAll('#exportDataModal .form-check-input:checked')
+            ).map(el => el.value).filter(Boolean);
+
+            if (selectedSections.length === 0) {
+                showToast('Select at least one clinical section to export.', 'warning');
+                return;
+            }
 
             const params = new URLSearchParams();
-            if (format) params.append('format', format);
+            params.append('format', format);
             if (dateFrom) params.append('from_date', dateFrom);
             if (dateTo) params.append('to_date', dateTo);
+            if (selectedSections.length < 6) {
+                params.append('sections', selectedSections.join(','));
+            }
+
+            const endpoint = isMlReady ? '/admin/export/ml-ready/' : '/admin/export/excel/';
+            const filename = isMlReady
+                ? 'Anonymized_ML_Export.csv'
+                : `Study_Export.${format === 'csv' ? 'csv' : 'xlsx'}`;
 
             showToast('Preparing download...', 'info');
-            await downloadFile(`${API_BASE_URL}/admin/export/excel/?${params.toString()}`, `Study_Export.${format === 'csv' ? 'csv' : 'xlsx'}`, { method: 'GET' });
+            await downloadFile(`${API_BASE_URL}${endpoint}?${params.toString()}`, filename, { method: 'GET' });
+            const modalEl = $('exportDataModal');
+            if (modalEl && window.bootstrap) {
+                window.bootstrap.Modal.getInstance(modalEl)?.hide();
+            }
             showToast('Download started successfully.', 'success');
 
         } catch (error) {
@@ -557,6 +728,7 @@ document.addEventListener('DOMContentLoaded', function () {
             fetchUserSummary();
         } catch (error) {
             console.error('Error creating user:', error);
+            showToast(error.message || 'Failed to create user', 'danger');
         }
     };
 
@@ -594,7 +766,7 @@ document.addEventListener('DOMContentLoaded', function () {
         document.getElementById('resetPasswordUserId').value = userId;
         document.getElementById('resetPasswordUsername').textContent = username;
         if (window.bootstrap) {
-            const modal = new window.bootstrap.Modal(document.getElementById('resetPasswordModal'));
+            const modal = window.bootstrap.Modal.getOrCreateInstance(document.getElementById('resetPasswordModal'));
             modal.show();
         }
     };
@@ -712,6 +884,7 @@ document.addEventListener('DOMContentLoaded', function () {
             fetchPendingUsers();
         } catch (error) {
             console.error('Error in approveUser:', error);
+            showToast(error.message || 'Failed to approve user.', 'danger');
         }
     };
 
@@ -728,6 +901,7 @@ document.addEventListener('DOMContentLoaded', function () {
             fetchPendingUsers();
         } catch (error) {
             console.error('Error in rejectUser:', error);
+            showToast(error.message || 'Failed to reject user.', 'danger');
         }
     };
 
@@ -744,6 +918,7 @@ document.addEventListener('DOMContentLoaded', function () {
             fetchUserSummary();
         } catch (error) {
             console.error('Error in activateUser:', error);
+            showToast(error.message || 'Failed to activate user.', 'danger');
         }
     };
 
@@ -759,6 +934,7 @@ document.addEventListener('DOMContentLoaded', function () {
             fetchData('users');
         } catch (error) {
             console.error('Error in resetUserPassword:', error);
+            showToast(error.message || 'Failed to reset user password.', 'danger');
         }
     };
 
@@ -775,6 +951,7 @@ document.addEventListener('DOMContentLoaded', function () {
             fetchUserSummary();
         } catch (error) {
             console.error('Error in deactivateUser:', error);
+            showToast(error.message || 'Failed to deactivate user.', 'danger');
         }
     };
 
@@ -791,11 +968,15 @@ document.addEventListener('DOMContentLoaded', function () {
             fetchUserSummary();
         } catch (error) {
             console.error('Error in blockUser:', error);
+            showToast(error.message || 'Failed to block user.', 'danger');
         }
     };
 
     const forceLogoutUser = async (userId) => {
-        // Handle call from Modal (no arg) where ID is in hidden input
+        // Handle call from actionHandlers (DOM element) or Modal (no arg) where ID is in hidden input
+        if (userId instanceof HTMLElement) {
+            userId = userId.dataset?.id || document.getElementById('overrideUserId')?.value;
+        }
         if (!userId) {
             userId = document.getElementById('overrideUserId')?.value;
         }
@@ -850,8 +1031,11 @@ document.addEventListener('DOMContentLoaded', function () {
             await makeApiRequest(`${API_BASE_URL}/admin/users/${userId}/`, { method: 'DELETE' });
             showToast('User deleted successfully!', 'success');
             fetchData('users');
+            fetchUserSummary();
+            fetchPendingUsers();
         } catch (error) {
             console.error('Error in deleteUser:', error);
+            showToast(error.message || 'Failed to delete user.', 'danger');
         }
     };
 
@@ -889,7 +1073,7 @@ document.addEventListener('DOMContentLoaded', function () {
                         badgeClass = 'bg-primary';
                         iconClass = 'bi-file-earmark-check-fill';
                     } else if (activityType.includes('Updated')) {
-                        badgeClass = 'bg-warning';
+                        badgeClass = 'bg-warning text-dark';
                         iconClass = 'bi-pencil-square';
                     }
 
@@ -954,7 +1138,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     createEl('span', { class: 'cell-label', text: student.last_visit ? formatDate(student.last_visit) : 'N/A' }),
                     createEl('span', { class: 'cell-sub', text: student.last_visit ? 'Last visit' : '' })
                 )));
-                
+
                 row.appendChild(createEl('td', { class: 'text-end pe-4 mobile-card-actions', dataset: { label: 'Actions' } },
                     createEl('div', { class: 'd-none d-md-flex justify-content-end gap-2' },
                         createEl('button', { class: 'btn btn-link p-1 action-btn text-blue', dataset: { action: 'exportSingleStudent', id: student.student_id }, 'aria-label': 'Export data', html: '<i class="bi bi-download"></i>' }),
@@ -1077,7 +1261,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
             if (window.bootstrap) {
                 const modalEl = document.getElementById('editStudentModal');
-                const modal = new window.bootstrap.Modal(modalEl);
+                const modal = window.bootstrap.Modal.getOrCreateInstance(modalEl);
                 modal.show();
             }
         } catch (error) {
@@ -1089,6 +1273,11 @@ document.addEventListener('DOMContentLoaded', function () {
     const saveStudentEdits = async () => {
         const studentId = document.getElementById('editStudentId').value;
         const parseNum = (val) => (val === '' || val === null) ? null : parseFloat(val);
+        const parseStr = (val) => {
+            if (val === null || val === undefined) return null;
+            const trimmed = String(val).trim();
+            return trimmed === '' ? null : trimmed;
+        };
 
         const payload = {
             name: document.getElementById('editName').value,
@@ -1098,27 +1287,27 @@ document.addEventListener('DOMContentLoaded', function () {
             status: document.getElementById('editStatus').value,
             height: parseNum(document.getElementById('editHeight').value),
             weight: parseNum(document.getElementById('editWeight').value),
-            parental_myopia: document.getElementById('editParentalMyopia').value,
+            parental_myopia: parseStr(document.getElementById('editParentalMyopia').value),
 
             // Nested Clinical Data
             ocular: {
-                uncorrectedvisual_acuity_right_eye: document.getElementById('edit_ucva_re').value,
-                spherical_power_right_eye: document.getElementById('edit_sphere_re').value,
-                axial_length_right_eye: document.getElementById('edit_al_re').value,
-                uncorrectedvisual_acuity_left_eye: document.getElementById('edit_ucva_le').value,
-                spherical_power_left_eye: document.getElementById('edit_sphere_le').value,
-                axial_length_left_eye: document.getElementById('edit_al_le').value
+                uncorrectedvisual_acuity_right_eye: parseStr(document.getElementById('edit_ucva_re').value),
+                spherical_power_right_eye: parseStr(document.getElementById('edit_sphere_re').value),
+                axial_length_right_eye: parseStr(document.getElementById('edit_al_re').value),
+                uncorrectedvisual_acuity_left_eye: parseStr(document.getElementById('edit_ucva_le').value),
+                spherical_power_left_eye: parseStr(document.getElementById('edit_sphere_le').value),
+                axial_length_left_eye: parseStr(document.getElementById('edit_al_le').value)
             },
             lifestyle: {
-                outdoor_time: document.getElementById('edit_outdoor_time').value,
-                screen_time: document.getElementById('edit_screen_time').value,
-                sleep_duration: document.getElementById('edit_sleep_duration').value,
-                reading_distance: document.getElementById('edit_reading_distance').value
+                outdoor_time: parseStr(document.getElementById('edit_outdoor_time').value),
+                screen_time: parseStr(document.getElementById('edit_screen_time').value),
+                sleep_duration: parseStr(document.getElementById('edit_sleep_duration').value),
+                reading_distance: parseStr(document.getElementById('edit_reading_distance').value)
             },
             environment: {
-                lighting: document.getElementById('edit_lighting').value,
-                seating_position: document.getElementById('edit_seating').value,
-                classroom_strength: document.getElementById('edit_classroom').value
+                lighting: parseStr(document.getElementById('edit_lighting').value),
+                seating_position: parseStr(document.getElementById('edit_seating').value),
+                classroom_strength: parseStr(document.getElementById('edit_classroom').value)
             }
         };
 
@@ -1159,8 +1348,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         const modalEl = document.getElementById('deleteStudentModal');
         if (modalEl && window.bootstrap) {
-            let modal = window.bootstrap.Modal.getInstance(modalEl);
-            if (!modal) modal = new window.bootstrap.Modal(modalEl);
+            let modal = window.bootstrap.Modal.getOrCreateInstance(modalEl);
             modal.show();
         } else {
             if (confirm(`Are you sure you want to delete ${displayName}?`)) {
@@ -1223,9 +1411,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 row.appendChild(createEl('td', { dataset: { label: 'Status' } }, createEl('span', { class: `badge ${badgeClass}`, text: form.status })));
                 row.appendChild(createEl('td', { class: 'text-muted', dataset: { label: 'Submitted' } }, createEl('div', {},
                     createEl('span', { class: 'cell-label', text: formatDate(form.date_submitted) }),
-                    createEl('span', { class: 'cell-sub', text: form.user || '' })
+                    createEl('span', { class: 'cell-sub', text: form.submitted_by_username || form.user || '' })
                 )));
-                
+
                 const dropdown = createEl('div', { class: 'dropdown' },
                     createEl('button', { class: 'btn btn-sm btn-icon btn-light', type: 'button', dataset: { bsToggle: 'dropdown' }, html: '<i class="bi bi-three-dots-vertical"></i>' }),
                     createEl('ul', { class: 'dropdown-menu dropdown-menu-end' },
@@ -1316,7 +1504,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     createEl('span', { class: 'cell-label', text: formatDate(followup.last_visit_date) }),
                     createEl('span', { class: 'cell-sub', text: followup.clinician || '' })
                 )));
-                
+
                 const dropdown = createEl('div', { class: 'dropdown' },
                     createEl('button', { class: 'btn btn-sm btn-icon btn-light', type: 'button', dataset: { bsToggle: 'dropdown' }, 'aria-label': 'Actions', html: '<i class="bi bi-three-dots-vertical"></i>' }),
                     createEl('ul', { class: 'dropdown-menu dropdown-menu-end' },
@@ -1367,8 +1555,8 @@ document.addEventListener('DOMContentLoaded', function () {
             }
 
             // Hide confirmation buttons (admin context)
-            const btns = popup.querySelectorAll('.btn-outline-secondary, .btn-success');
-            btns.forEach(b => b.style.display = 'none');
+            const footerBtns = popup.querySelectorAll('.review-footer .btn-outline-secondary, .review-footer .btn-success');
+            footerBtns.forEach(b => b.style.display = 'none');
 
             popup.style.display = 'flex';
         } catch (error) {
@@ -1396,8 +1584,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 contentDiv.textContent = 'Error loading view.';
             }
 
-            const btns = popup.querySelectorAll('.btn-outline-secondary, .btn-success');
-            btns.forEach(b => b.style.display = 'none');
+            const footerBtns = popup.querySelectorAll('.review-footer .btn-outline-secondary, .review-footer .btn-success');
+            footerBtns.forEach(b => b.style.display = 'none');
 
             popup.style.display = 'flex';
         } catch (error) {
@@ -1414,6 +1602,7 @@ document.addEventListener('DOMContentLoaded', function () {
             fetchData('followups', state.followups.page);
         } catch (error) {
             console.error('Error in deleteFollowup:', error);
+            showToast(error.message || 'Failed to delete follow-up.', 'danger');
         }
     };
 
@@ -1426,6 +1615,7 @@ document.addEventListener('DOMContentLoaded', function () {
             fetchData('forms', state.forms.page);
         } catch (error) {
             console.error('Error in deleteForm:', error);
+            showToast(error.message || 'Failed to delete form.', 'danger');
         }
     };
 
@@ -1506,7 +1696,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (container) {
             container.classList.add('d-none');
             container.classList.remove('d-flex');
-            container.style.display = 'none'; // Ensure inline style is also hidden
+            container.style.display = '';
         }
         const selectAll = document.getElementById(selectAllId);
         if (selectAll) selectAll.checked = false;
@@ -1605,7 +1795,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const openImportModal = () => {
         if (window.bootstrap) {
-            const modal = new window.bootstrap.Modal(document.getElementById('importStudentModal'));
+            const modal = window.bootstrap.Modal.getOrCreateInstance(document.getElementById('importStudentModal'));
             modal.show();
         }
     };
@@ -1613,7 +1803,13 @@ document.addEventListener('DOMContentLoaded', function () {
     const resetImportPreview = () => {
         document.getElementById('importPreviewContainer').classList.add('d-none');
         document.getElementById('btnPreviewImport').classList.remove('d-none');
-        document.getElementById('btnCommitImport').classList.add('d-none');
+        const commitBtn = document.getElementById('btnCommitImport');
+        commitBtn.classList.add('d-none');
+        commitBtn.disabled = false;
+        const alertBox = document.getElementById('importAlertBox');
+        if (alertBox) alertBox.classList.add('d-none');
+        const badges = document.getElementById('importSummaryBadges');
+        if (badges) badges.innerHTML = '';
     };
 
     const handleImportPreview = async (event) => {
@@ -1625,7 +1821,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const btn = document.getElementById('btnPreviewImport');
         const originalText = btn.innerHTML;
         btn.disabled = true;
-        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Loading...';
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Validating...';
 
         try {
             const data = await makeApiRequest(`${API_BASE_URL}/admin/import/students/`, {
@@ -1633,21 +1829,88 @@ document.addEventListener('DOMContentLoaded', function () {
                 body: formData
             });
 
-            // Render Preview Table
+            // 1. Render Summary Badges
+            const summary = data.summary || {};
+            const badgesContainer = document.getElementById('importSummaryBadges');
+            badgesContainer.innerHTML = `
+                <span class="badge bg-success"><i class="bi bi-plus-circle me-1"></i>${summary.new_count || 0} New</span>
+                <span class="badge bg-warning text-dark"><i class="bi bi-arrow-repeat me-1"></i>${summary.update_count || 0} Updates</span>
+                <span class="badge ${summary.error_count > 0 ? 'bg-danger' : 'bg-secondary'}">
+                    <i class="bi bi-exclamation-triangle me-1"></i>${summary.error_count || 0} Errors
+                </span>
+            `;
+
+            // 2. Alert Banner & Commit Button State
+            const alertBox = document.getElementById('importAlertBox');
+            const commitBtn = document.getElementById('btnCommitImport');
+
+            if (summary.error_count > 0) {
+                alertBox.className = 'alert alert-danger py-2 small mb-2';
+                alertBox.innerHTML = `
+                    <i class="bi bi-x-circle-fill me-2"></i>
+                    <strong>Cannot import:</strong> Found <strong>${summary.error_count}</strong> row(s) with errors (highlighted in red). 
+                    Please fix the spreadsheet file and re-upload before confirming.
+                `;
+                alertBox.classList.remove('d-none');
+                commitBtn.disabled = true;
+            } else {
+                alertBox.className = 'alert alert-success py-2 small mb-2';
+                alertBox.innerHTML = `
+                    <i class="bi bi-check-circle-fill me-2"></i>
+                    <strong>Validation passed:</strong> All ${summary.total_rows} row(s) are valid. Review the preview below and click <strong>Confirm & Import</strong>.
+                `;
+                alertBox.classList.remove('d-none');
+                commitBtn.disabled = false;
+            }
+
+            // 3. Render Preview Table with Color Coding
             const tableHead = document.querySelector('#importPreviewTable thead');
             const tableBody = document.querySelector('#importPreviewTable tbody');
 
-            tableHead.innerHTML = `<tr>${data.headers.map(h => `<th>${escapeHtml(h)}</th>`).join('')}</tr>`;
-            tableBody.innerHTML = data.data.map(row =>
-                `<tr>${data.headers.map(h => `<td>${escapeHtml(String(row[h] || ''))}</td>`).join('')}</tr>`
-            ).join('');
+            // Header columns: Status + File headers
+            tableHead.innerHTML = `
+                <tr>
+                    <th style="min-width: 100px;">Status</th>
+                    ${data.headers.map(h => `<th>${escapeHtml(h)}</th>`).join('')}
+                </tr>
+            `;
 
-            document.getElementById('importTotalRows').textContent = `Total rows found: ${data.total_rows}`;
+            tableBody.innerHTML = data.data.map(row => {
+                const status = row.__status || 'create';
+                const errors = row.__errors || [];
+
+                let rowClass = '';
+                let statusBadge = '';
+
+                if (status === 'error') {
+                    rowClass = 'table-danger';
+                    statusBadge = `
+                        <span class="badge bg-danger">Error</span>
+                        <div class="small text-danger fw-bold mt-1">${errors.map(e => escapeHtml(e)).join('<br>')}</div>
+                    `;
+                } else if (status === 'update') {
+                    rowClass = 'table-warning';
+                    statusBadge = `<span class="badge bg-warning text-dark"><i class="bi bi-arrow-repeat me-1"></i>Update</span>`;
+                } else {
+                    rowClass = 'table-success';
+                    statusBadge = `<span class="badge bg-success"><i class="bi bi-plus-circle me-1"></i>New</span>`;
+                }
+
+                return `
+                    <tr class="${rowClass}">
+                        <td>${statusBadge}</td>
+                        ${data.headers.map(h => `<td>${escapeHtml(String(row[h] !== undefined ? row[h] : ''))}</td>`).join('')}
+                    </tr>
+                `;
+            }).join('');
+
+            document.getElementById('importTotalRows').textContent =
+                `Displaying preview of ${data.data.length} of ${summary.total_rows} total rows.`;
             document.getElementById('importPreviewContainer').classList.remove('d-none');
 
-            // Switch Buttons
+            // Switch to Confirm button
             btn.classList.add('d-none');
-            document.getElementById('btnCommitImport').classList.remove('d-none');
+            commitBtn.classList.remove('d-none');
 
         } catch (error) {
             console.error('Preview error:', error);
@@ -1761,7 +2024,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 createEl('div', { class: 'card-header bg-light fw-bold text-primary border-bottom-0 py-3', text: `Section ${secKey}: ${secName}` }),
                 createEl('div', { class: 'card-body p-0' },
                     createEl('div', { class: 'list-group list-group-flush' },
-                        ...(secQuestions.length > 0 ? secQuestions.map(q => 
+                        ...(secQuestions.length > 0 ? secQuestions.map(q =>
                             createEl('div', { class: 'list-group-item d-flex justify-content-between align-items-center p-3' },
                                 createEl('div', {},
                                     createEl('div', { class: 'fw-medium text-dark', text: q.label }),
@@ -1944,27 +2207,27 @@ document.addEventListener('DOMContentLoaded', function () {
         // Navigation
         showSection: (el) => showSection(el.dataset.target, el),
         toggleTheme: () => window.toggleTheme(),
-        
+
         // User Actions
         editUser: (el) => editUser(el.dataset.id),
         deleteUser: (el) => deleteUser(el.dataset.id),
         approveUser: (el) => approveUser(el.dataset.id),
         rejectUser: (el) => rejectUser(el.dataset.id),
-        
+
         // Student Actions
         viewStudentDetails: (el) => window.viewStudentDetails(el.dataset.id), // Assuming viewStudentDetails is in centralize.js or global
         editStudent: (el) => editStudent(el.dataset.id),
         deleteStudent: (el) => deleteStudent(el.dataset.id),
         exportSingleStudent: (el) => exportSingleStudent(el.dataset.id),
-        
+
         // Form Actions
         viewFormDetails: (el) => viewFormDetails(el.dataset.id),
         deleteForm: (el) => deleteForm(el.dataset.id),
-        
+
         // Followup Actions
         viewFollowupDetails: (el) => viewFollowupDetails(el.dataset.id),
         deleteFollowup: (el) => deleteFollowup(el.dataset.id),
-        
+
         // Bulk Actions
         bulkActivateUsers: bulkActivateUsers,
         bulkDeactivateUsers: bulkDeactivateUsers,
@@ -1977,7 +2240,7 @@ document.addEventListener('DOMContentLoaded', function () {
         bulkValidateForms: bulkValidateForms,
         bulkLockForms: bulkLockForms,
         bulkFlagForms: bulkFlagForms,
-        
+
         // Modals & Tools
         openImportModal: openImportModal,
         // openFormBuilder: openFormBuilder, // Form Builder Feature Disabled
@@ -1985,13 +2248,13 @@ document.addEventListener('DOMContentLoaded', function () {
         exportFormsData: exportFormsData, // Trigger modal or direct
         openNewFollowup: () => window.openNewFollowup(),
         openNewClinicalEntry: () => window.openNewClinicalEntry(),
-        
+
         // Form Builder
         editFormQuestion: (el) => editFormQuestion(el.dataset.id),
         deleteFormQuestion: (el) => deleteFormQuestion(el.dataset.id),
         previewQuestion: previewQuestion,
         resetQuestionForm: resetQuestionForm,
-        
+
         // Filters
         clearPatientFilters: clearPatientFilters,
         applyPatientFilters: applyPatientFilters,
@@ -1999,7 +2262,8 @@ document.addEventListener('DOMContentLoaded', function () {
         showLockedStudents: showLockedStudents,
         clearFormsFilters: clearFormsFilters,
         applyFormsFilters: applyFormsFilters,
-        
+        applyFollowupFilters: applyFollowupFilters,
+
         // Pagination
         prevUserPage: prevUserPage,
         nextUserPage: nextUserPage,
@@ -2009,7 +2273,7 @@ document.addEventListener('DOMContentLoaded', function () {
         nextFollowupPage: nextFollowupPage,
         prevFormsPage: prevFormsPage,
         nextFormsPage: nextFormsPage,
-        
+
         // Misc
         downloadCleanDataset: downloadCleanDataset,
         handleImportCommit: handleImportCommit,
@@ -2017,6 +2281,12 @@ document.addEventListener('DOMContentLoaded', function () {
         confirmDeleteStudent: confirmDeleteStudent,
         submitProfileUpdate: submitProfileUpdate,
         openEditProfile: openEditProfile,
+        openPreferences: openPreferences,
+        refreshDashboardNow: () => {
+            fetchDashboardSummary();
+            fetchRecentActivity();
+            fetchPatientQueue();
+        },
         forceLogoutUser: forceLogoutUser
     };
 
@@ -2047,9 +2317,44 @@ document.addEventListener('DOMContentLoaded', function () {
     // --- INITIALIZATION ---
     init();
 
+    const populateFilterUsers = async () => {
+        try {
+            const users = await makeApiRequest(`${API_BASE_URL}/admin/users/options/`);
+            if (!Array.isArray(users)) return;
+            [
+                { id: 'followupClinicianFilter', defaultLabel: 'All Clinicians' },
+                { id: 'formsUserFilter', defaultLabel: 'All Users' }
+            ].forEach(({ id, defaultLabel }) => {
+                const selectEl = document.getElementById(id);
+                if (!selectEl) return;
+                const currentVal = selectEl.value;
+                selectEl.innerHTML = `<option value="">${defaultLabel}</option>`;
+                users.forEach(u => {
+                    const opt = document.createElement('option');
+                    opt.value = u.id;
+                    opt.textContent = u.name;
+                    selectEl.appendChild(opt);
+                });
+                selectEl.value = currentVal;
+            });
+        } catch (error) {
+            console.warn('Unable to load user filter options:', error);
+        }
+    };
+
     function init() {
         showSection(CONSTANTS.SECTIONS.DASHBOARD, document.getElementById('nav-dashboard-link'));
         fetchUserProfile();
+        populateFilterUsers();
+
+        const followupClinicianFilter = document.getElementById('followupClinicianFilter');
+        if (followupClinicianFilter) {
+            followupClinicianFilter.addEventListener('change', applyFollowupFilters);
+        }
+        const formsUserFilter = document.getElementById('formsUserFilter');
+        if (formsUserFilter) {
+            formsUserFilter.addEventListener('change', applyFormsFilters);
+        }
 
         // Attach Search Listeners
         const userSearchInput = document.getElementById('userSearchInput');
@@ -2148,17 +2453,20 @@ document.addEventListener('DOMContentLoaded', function () {
             for (let [key, value] of formData.entries()) {
                 if (value) params.append(key, value);
             }
-            
+            params.set('page_size', '1000');
+
             try {
                 btnRunQuery.disabled = true;
                 btnRunQuery.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Running...';
-                
+
                 const data = await makeApiRequest(`${API_BASE_URL}/admin/query-builder/?${params.toString()}`);
-                
-                const results = data.results || data; 
-                
-                queryResultCount.textContent = data.count || results.length;
-                
+
+                const results = data.results || data;
+
+                queryResultCount.textContent = data.next
+                    ? `${results.length} of ${data.count}`
+                    : String(data.count || results.length);
+
                 if (results.length === 0) {
                     queryResultsBody.innerHTML = `<tr><td colspan="5" class="text-center text-muted py-5"><i class="bi bi-inbox fs-3 d-block mb-2"></i>No matching records found.</td></tr>`;
                     btnExportQuery.disabled = true;
@@ -2168,11 +2476,11 @@ document.addEventListener('DOMContentLoaded', function () {
                     queryResultsBody.innerHTML = results.map(visit => {
                         const student = visit.student || {};
                         return `<tr>
-                            <td>${student.student_id || '--'}</td>
-                            <td class="fw-bold text-primary">${student.name || '--'}</td>
-                            <td>${student.age || '--'}</td>
-                            <td>${student.gender || '--'}</td>
-                            <td>${formatDate(visit.visit_date)}</td>
+                            <td>${escapeHtml(String(student.student_id || '--'))}</td>
+                            <td class="fw-bold text-primary">${escapeHtml(String(student.name || '--'))}</td>
+                            <td>${escapeHtml(String(student.age || '--'))}</td>
+                            <td>${escapeHtml(String(student.gender || '--'))}</td>
+                            <td>${escapeHtml(formatDate(visit.visit_date))}</td>
                         </tr>`;
                     }).join('');
                     btnExportQuery.disabled = false;
@@ -2189,23 +2497,19 @@ document.addEventListener('DOMContentLoaded', function () {
 
     if (btnExportQuery) {
         btnExportQuery.addEventListener('click', async () => {
-            if (currentQueryStudentIds.length === 0) return;
-            
+            const uniqueStudentIds = [...new Set(currentQueryStudentIds.filter(Boolean))];
+            if (uniqueStudentIds.length === 0) return;
+
             try {
                 btnExportQuery.disabled = true;
                 btnExportQuery.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Exporting...';
-                
-                const data = await makeApiRequest(`${API_BASE_URL}/admin/export/excel/`, {
+
+                await downloadFile(`${API_BASE_URL}/admin/export/excel/`, 'Query_Results.xlsx', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ student_ids: currentQueryStudentIds })
+                    body: JSON.stringify({ student_ids: uniqueStudentIds })
                 });
-                
-                if (data.task_id) {
-                    showToast('Export task started. It will be available shortly.', 'success');
-                } else {
-                    showToast('Export triggered successfully.', 'success');
-                }
+
+                showToast('Query results exported successfully.', 'success');
             } catch (error) {
                 console.error("Export Error:", error);
                 showToast("An error occurred during export", "danger");

@@ -2,6 +2,7 @@ import base64
 import io
 import logging
 import os
+import threading
 import numpy as np
 from PIL import Image
 import cv2
@@ -11,6 +12,8 @@ from .exceptions import (
     MultipleFacesFoundError,
     CorruptedImageError,
     ModelLoadingError,
+    LowQualityFaceError,
+    FaceSpoofDetectedError,
 )
 
 logger = logging.getLogger(__name__)
@@ -30,6 +33,7 @@ class FaceRecognitionService:
     
     _detector = None
     _recognizer = None
+    _model_lock = threading.Lock()
 
     @classmethod
     def _initialize_models(cls, image_shape=(320, 320)):
@@ -146,9 +150,153 @@ class FaceRecognitionService:
             raise CorruptedImageError(
                 f"Unexpected error in image decoding: {str(exc)}"
             )
+    
+    @classmethod
+    def validate_face_quality(
+        cls,
+        img: np.ndarray,
+        face_data: np.ndarray,
+        min_size: int = 80,
+        blur_threshold: float = 60.0) -> None:
+        """
+        Validates the quality of a detected face before embedding or enrollment.
+        Checks:
+        1. Minimum bounding box resolution (prevents tiny pixelated faces).
+        2. Blur / sharpness via Laplacian variance (prevents motion/focus blur).
+        3. Landmark symmetry (ensures the face is reasonably frontal).
+
+        Raises LowQualityFaceError if any quality check fails.
+        """
+        img_h, img_w = img.shape[:2]
+
+        # 1. Bounding box dimension check
+        x, y, w, h = (
+            int(face_data[0]),
+            int(face_data[1]),
+            int(face_data[2]),
+            int(face_data[3]),
+        )
+        if w < min_size or h < min_size:
+            raise LowQualityFaceError(
+                f"Face resolution is too low ({w}x{h}px). Please move closer to the camera."
+            )
+
+        # Ensure ROI stays within image bounds
+        x1, y1 = max(0, x), max(0, y)
+        x2, y2 = min(img_w, x + w), min(img_h, y + h)
+        face_roi = img[y1:y2, x1:x2]
+
+        if face_roi.size == 0:
+            raise LowQualityFaceError("Face crop is out of image boundaries.")
+
+        # 2. Blur detection using Laplacian variance
+        gray_roi = cv2.cvtColor(face_roi, cv2.COLOR_BGR2GRAY)
+        laplacian_var = cv2.Laplacian(gray_roi, cv2.CV_64F).var()
+
+        if laplacian_var < blur_threshold:
+            logger.warning(
+                "Face image failed blur check: variance=%.2f (threshold=%.2f)",
+                laplacian_var,
+                blur_threshold,
+            )
+            raise LowQualityFaceError(
+                "Face image is too blurry. Please hold steady and ensure good lighting."
+            )
+
+        # 3. Head pose & landmark geometry check (YuNet 5-landmarks)
+        # Landmarks: Right Eye (4,5), Left Eye (6,7), Nose (8,9)
+        re_x = face_data[4]
+        le_x = face_data[6]
+        nose_x = face_data[8]
+
+        dist_re_to_nose = abs(nose_x - re_x)
+        dist_le_to_nose = abs(le_x - nose_x)
+
+        # Check for extreme profile angle (one eye much closer to nose than the other)
+        min_dist = min(dist_re_to_nose, dist_le_to_nose)
+        max_dist = max(dist_re_to_nose, dist_le_to_nose)
+
+        if max_dist > 0 and (min_dist == 0 or (max_dist / min_dist) > 3.5):
+            raise LowQualityFaceError(
+                "Face is turned at an angle. Please look straight into the camera."
+            )
+    @classmethod
+    def check_liveness(
+        cls,
+        img: np.ndarray,
+        face_data: np.ndarray,
+        max_glare_ratio: float = 0.12,
+        min_chroma_var: float = 3.0,
+    ) -> tuple[bool, str]:
+        """
+        Passive anti-spoofing detection for single frames.
+        Analyzes optical characteristics of the face region to distinguish live tissue
+        from 2D presentation attacks (printed photos, smartphone screens).
+
+        Returns:
+            (is_live: bool, message: str)
+        """
+        img_h, img_w = img.shape[:2]
+        x, y, w, h = (
+            int(face_data[0]),
+            int(face_data[1]),
+            int(face_data[2]),
+            int(face_data[3]),
+        )
+        x1, y1 = max(0, x), max(0, y)
+        x2, y2 = min(img_w, x + w), min(img_h, y + h)
+        face_roi = img[y1:y2, x1:x2]
+
+        if face_roi.size == 0:
+            return False, "Face region outside frame boundaries."
+
+        # 1. Specular Glare Check (Screen Replay Detection)
+        # Screens produce harsh reflective glare: high value (V > 240) and low saturation (S < 30)
+        hsv_roi = cv2.cvtColor(face_roi, cv2.COLOR_BGR2HSV)
+        sat = hsv_roi[:, :, 1]
+        val = hsv_roi[:, :, 2]
+        glare_mask = (val > 240) & (sat < 30)
+        glare_ratio = np.sum(glare_mask) / float(face_roi.shape[0] * face_roi.shape[1])
+
+        if glare_ratio > max_glare_ratio:
+            logger.warning("Liveness failed: excessive specular glare (%.2f%%)", glare_ratio * 100)
+            return False, "Excessive glare detected. If using a screen or photo, presentation attacks are prohibited."
+
+        # 2. Chrominance Variance Check (Print / Grayscale Attack Detection)
+        # Human skin has rich biological variation across Cr and Cb channels.
+        # Monochromatic prints or low-quality digital screens have flattened chrominance.
+        ycrcb_roi = cv2.cvtColor(face_roi, cv2.COLOR_BGR2YCrCb)
+        cr_channel = ycrcb_roi[:, :, 1]
+        cb_channel = ycrcb_roi[:, :, 2]
+        cr_var = float(np.var(cr_channel))
+        cb_var = float(np.var(cb_channel))
+
+        if cr_var < min_chroma_var or cb_var < min_chroma_var:
+            logger.warning("Liveness failed: chrominance variance too low (Cr=%.2f, Cb=%.2f)", cr_var, cb_var)
+            return False, "Unnatural skin chrominance detected. Please present a live face in natural lighting."
+
+        # 3. High-Frequency Edge Distribution (Moiré / Halftone Print Detection)
+        gray_roi = cv2.cvtColor(face_roi, cv2.COLOR_BGR2GRAY)
+        edges = cv2.Canny(gray_roi, 100, 200)
+        edge_density = np.sum(edges > 0) / float(face_roi.shape[0] * face_roi.shape[1])
+
+        # Abnormal edge density (> 25% of ROI consists of sharp hard edges) indicates pixel grid or halftone dots
+        if edge_density > 0.25:
+            logger.warning("Liveness failed: abnormal high-frequency edge density (%.2f%%)", edge_density * 100)
+            return False, "Abnormal surface texture detected. Presentation attack suspected."
+
+        return True, "Liveness check passed."
 
     @classmethod
-    def get_face_encoding(cls, image_data: str, is_base64: bool = True) -> list:
+    def _detect_faces(cls, img: np.ndarray):
+        """Serialize YuNet input-size configuration and inference across concurrent requests."""
+        height, width, _ = img.shape
+        with cls._model_lock:
+            cls._initialize_models(image_shape=(width, height))
+            return cls._detector.detect(img)
+
+    @classmethod
+    def get_face_encoding(cls, image_data: str, is_base64: bool = True, check_anti_spoof: bool = True) -> list:
         """
         Extracts a 128-dimensional face encoding from an image using OpenCV SFace.
         Returns a list of floats (ready to be serialized to JSON).
@@ -162,17 +310,23 @@ class FaceRecognitionService:
             if img is None:
                 raise ValueError(f"Could not load image from {image_data}")
 
-        height, width, _ = img.shape
-        cls._initialize_models(image_shape=(width, height))
-        
         # Detect faces
         # faces is an array containing bounding box and landmarks
-        success, faces = cls._detector.detect(img)
+        success, faces = cls._detect_faces(img)
         
         if not success or faces is None or len(faces) == 0:
             raise NoFaceFoundError("No face detected in the image.")
         if len(faces) > 1:
             raise MultipleFacesFoundError("Multiple faces detected. Please ensure only one face is in the frame.")
+        
+        # Enforce quality gate (blur, resolution, pose)
+        cls.validate_face_quality(img, faces[0])        
+
+         # Enforce passive anti-spoofing check
+        if check_anti_spoof:
+            is_live, message = cls.check_liveness(img, faces[0])
+            if not is_live:
+                raise FaceSpoofDetectedError(message)
 
         # Align the face (Crop and align based on landmarks)
         aligned_face = cls._recognizer.alignCrop(img, faces[0])
@@ -184,6 +338,34 @@ class FaceRecognitionService:
         return feature[0].tolist()
 
     @classmethod
+    def _find_best_match(cls, target_feature: np.ndarray, known_encodings_dict: dict, tolerance: float):
+        """Return (best_match_id, best_match_score) across valid stored candidate vectors."""
+        best_match_id = None
+        best_match_score = -1.0  # Cosine similarity ranges from -1 to 1
+
+        for person_id, known_encoding in known_encodings_dict.items():
+            if not isinstance(known_encoding, (list, tuple)) or len(known_encoding) == 0:
+                continue
+            try:
+                known_feature = np.array([known_encoding], dtype=np.float32)
+                if known_feature.ndim != 2 or known_feature.shape[1] != target_feature.shape[1]:
+                    continue
+                score = cls._recognizer.match(
+                    known_feature,
+                    target_feature,
+                    cv2.FaceRecognizerSF_FR_COSINE
+                )
+            except Exception as exc:
+                logger.warning("Skipping invalid face encoding for %s: %s", person_id, exc)
+                continue
+
+            if score >= tolerance and score > best_match_score:
+                best_match_score = float(score)
+                best_match_id = person_id
+
+        return best_match_id, best_match_score
+
+    @classmethod
     def compare_faces(cls, known_encodings_dict: dict, unknown_image_data: str, tolerance: float = 0.363) -> str:
         """
         Compares an unknown face image against a dictionary of known encodings.
@@ -191,42 +373,19 @@ class FaceRecognitionService:
         :param known_encodings_dict: Dictionary mapping IDs (e.g., student_id) to 128-d lists.
         :param unknown_image_data: Base64 string of the unknown face.
         :param tolerance: Cosine similarity threshold (higher means more similar). 
-                          0.363 is recommended for SFace.
+        0.363 is recommended for SFace.
         :return: The ID of the matched person, or None if no match.
         """
-        try:
-            unknown_encoding = cls.get_face_encoding(unknown_image_data, is_base64=True)
-        except (NoFaceFoundError, MultipleFacesFoundError, ValueError) as e:
-            logger.error(f"Error extracting encoding for comparison: {e}")
-            return None
-
-        # SFace expects a numpy array with shape (1, 128) and float32 type
-        unknown_feature = np.array([unknown_encoding], dtype=np.float32)
-        
-        best_match_id = None
-        best_match_score = -1.0 # Cosine similarity ranges from -1 to 1
-        
         if not known_encodings_dict:
             return None
-            
+
+        unknown_encoding = cls.get_face_encoding(unknown_image_data, is_base64=True)
+        unknown_feature = np.array([unknown_encoding], dtype=np.float32)
+
         # Ensure models are initialized before matching
         cls._initialize_models()
 
-        for person_id, known_encoding in known_encodings_dict.items():
-            known_feature = np.array([known_encoding], dtype=np.float32)
-            
-            # Match using Cosine Similarity (cv2.FaceRecognizerSF_FR_COSINE = 0)
-            score = cls._recognizer.match(
-                known_feature, 
-                unknown_feature, 
-                cv2.FaceRecognizerSF_FR_COSINE
-            )
-            
-            # If the score is above threshold and is the best one found so far
-            if score >= tolerance and score > best_match_score:
-                best_match_score = score
-                best_match_id = person_id
-
+        best_match_id, _ = cls._find_best_match(unknown_feature, known_encodings_dict, tolerance)
         return best_match_id
 
     @classmethod
@@ -245,11 +404,8 @@ class FaceRecognitionService:
             if img is None:
                 raise ValueError(f"Could not load image from {image_data}")
 
-        height, width, _ = img.shape
-        cls._initialize_models(image_shape=(width, height))
-        
         # Detect all faces
-        success, faces = cls._detector.detect(img)
+        success, faces = cls._detect_faces(img)
         
         if not success or faces is None or len(faces) == 0:
             return []
@@ -267,7 +423,7 @@ class FaceRecognitionService:
                 
                 # Extract bounding box and confidence
                 bbox = face[:4].tolist()  # [x, y, w, h]
-                confidence = float(face[4])
+                confidence = float(face[14])  
                 
                 detected_faces.append({
                     'id': idx,
@@ -299,24 +455,17 @@ class FaceRecognitionService:
         cls._initialize_models()
         results = []
 
-        for face_idx, face_encoding in enumerate(face_encodings):
-            best_match_id = None
-            best_match_score = -1.0
+        for face_encoding in face_encodings:
+            if not isinstance(face_encoding, (list, tuple)) or len(face_encoding) == 0:
+                results.append({'person_id': None, 'confidence': None})
+                continue
 
             face_feature = np.array([face_encoding], dtype=np.float32)
-
-            for person_id, known_encoding in known_encodings_dict.items():
-                known_feature = np.array([known_encoding], dtype=np.float32)
-                
-                score = cls._recognizer.match(
-                    known_feature,
-                    face_feature,
-                    cv2.FaceRecognizerSF_FR_COSINE
-                )
-
-                if score >= tolerance and score > best_match_score:
-                    best_match_score = score
-                    best_match_id = person_id
+            best_match_id, best_match_score = cls._find_best_match(
+                face_feature,
+                known_encodings_dict,
+                tolerance,
+            )
 
             results.append({
                 'person_id': best_match_id,

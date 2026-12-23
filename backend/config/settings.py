@@ -1,11 +1,12 @@
 import os
 from datetime import timedelta
 from pathlib import Path
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
-load_dotenv(BASE_DIR.parent / ".env", override=True)
+load_dotenv(BASE_DIR.parent / ".env", override=False)
 
 
 # --------------------------------------------------------------------------- #
@@ -30,14 +31,19 @@ def env_list(key: str, default: str = "") -> list[str]:
 
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = os.getenv("SECRET_KEY", "django-insecure-nuclear-option-key-12345")
+
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = env_bool("DEBUG", True)
+
+# Fail-fast security check: Never allow production deployment with the insecure default key
+if not DEBUG and SECRET_KEY == "django-insecure-nuclear-option-key-12345":
+    raise ImproperlyConfigured("SECRET_KEY must be set in your .env file for production deployments!")
 
 
 
 
 # Email Configuration
-EMAIL_BACKEND = os.getenv('EMAIL_BACKEND', 'django.core.mail.backends.smtp.EmailBackend')
+EMAIL_BACKEND = os.getenv('EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend' if DEBUG else 'django.core.mail.backends.smtp.EmailBackend')
 EMAIL_HOST = os.getenv('EMAIL_HOST', 'smtp.gmail.com')
 EMAIL_PORT = int(os.getenv('EMAIL_PORT', '587'))
 EMAIL_USE_TLS = env_bool('EMAIL_USE_TLS', True)
@@ -100,17 +106,21 @@ CORS_ALLOW_CREDENTIALS = True
 # In production, set CORS_ALLOWED_ORIGINS in your .env file to a comma-separated list of your frontend domains.
 # Example: CORS_ALLOWED_ORIGINS=https://your-frontend-domain.com,https://www.your-frontend-domain.com
 
-# Allow any localhost port in development (Flutter / mobile dev servers use a random port).
-if DEBUG:
-    CORS_ALLOWED_ORIGIN_REGEXES = [
-        r"^http://localhost:\d+$",
-        r"^http://127\.0\.0\.1:\d+$",
-    ]
 
 # Static and templates (simple)
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
-STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+STATIC_ROOT.mkdir(parents=True, exist_ok=True)
+
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedStaticFilesStorage",
+    },
+}
+
 STATICFILES_DIRS = [
     BASE_DIR.parent / "frontend",
 ]
@@ -139,6 +149,7 @@ REST_FRAMEWORK = {
         'face_register': '20/hour',
         'face_identify': '50/hour',
         'face_detect': '100/hour',
+        'face_analyze': '60/hour',
         'otp': '5/minute',
     },
 
@@ -158,8 +169,8 @@ SPECTACULAR_SETTINGS = {
 }
 
 SIMPLE_JWT = {
-    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=60),
-    'REFRESH_TOKEN_LIFETIME': timedelta(days=1),
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
     'ROTATE_REFRESH_TOKENS': True,
     # Keep Bearer enabled so DRF can return a valid WWW-Authenticate header
     # on unauthenticated requests, even though cookie auth is the primary path.
@@ -170,8 +181,14 @@ SIMPLE_JWT = {
     'SAMESITE': 'Lax',
     'COOKIE_HTTP_ONLY': True,
     'COOKIE_SECURE': not DEBUG,
-    'TOKEN_OBTAIN_SERIALIZER': 'backend.accounts.serializers.MyTokenObtainPairSerializer',
 }
+
+# Client session caps & web idle policy (enforced in accounts/services.py and frontend/js/utils.js)
+WEB_MAX_SESSION_HOURS = int(os.getenv('WEB_MAX_SESSION_HOURS', '12'))
+MOBILE_MAX_SESSION_DAYS = int(os.getenv('MOBILE_MAX_SESSION_DAYS', '7'))
+WEB_IDLE_TIMEOUT_MINUTES = int(os.getenv('WEB_IDLE_TIMEOUT_MINUTES', '15'))
+WEB_IDLE_REMINDER_START_MINUTES = int(os.getenv('WEB_IDLE_REMINDER_START_MINUTES', '10'))
+WEB_IDLE_REMINDER_COUNT = int(os.getenv('WEB_IDLE_REMINDER_COUNT', '2'))
 
 
 ROOT_URLCONF = 'backend.config.urls'
@@ -185,12 +202,13 @@ TIME_ZONE = 'Asia/Kolkata'
 USE_TZ = True
 
 # Include the production IP by default; override via .env if needed
-ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "*")
+ALLOWED_HOSTS = ["*"] if DEBUG else env_list("ALLOWED_HOSTS", "localhost,127.0.0.1,10.0.2.2")
 # In production, set ALLOWED_HOSTS in your .env file to a comma-separated list of your domain names.
 # Example: ALLOWED_HOSTS=.your-domain.com,your-domain.com
 
 CSRF_TRUSTED_ORIGINS = env_list(
-    "CSRF_TRUSTED_ORIGINS", "http://127.0.0.1,http://localhost,http://65.1.105.187"
+    "CSRF_TRUSTED_ORIGINS",
+    "http://127.0.0.1,http://localhost,http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:5500,http://127.0.0.1:3000,http://localhost:3000,http://65.1.105.187",
 )
 
 
@@ -212,26 +230,32 @@ TEMPLATES = [
 WSGI_APPLICATION = 'backend.config.wsgi.application'
 ASGI_APPLICATION = 'backend.config.asgi.application'
 
-# Database
-# https://docs.djangoproject.com/en/6.0/ref/settings/#databases
-
-# DATABASES = {
-#     'default': {
-#         'ENGINE': 'django.db.backends.postgresql',
-#         'NAME': os.getenv('DB_NAME', 'myopia_database'),
-#         'USER': os.getenv('DB_USER', 'myopia_user'),
-#         'PASSWORD': os.getenv('DB_PASSWORD', 'New_Password'),
-#         'HOST': os.getenv('DB_HOST', 'localhost'),
-#         'PORT': os.getenv('DB_PORT', '5432'),
-#     }
-# }
-
-DATABASES ={
-    'default':{
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',    
+# Database Configuration
+# Uses PostgreSQL if DB_NAME is set in .env; otherwise falls back to SQLite.
+DB_NAME = os.getenv('DB_NAME')
+if DB_NAME:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': DB_NAME,
+            'USER': os.getenv('DB_USER', 'myopia_user'),
+            'PASSWORD': os.getenv('DB_PASSWORD', ''),
+            'HOST': os.getenv('DB_HOST', 'localhost'),
+            'PORT': os.getenv('DB_PORT', '5432'),
+            'CONN_MAX_AGE': int(os.getenv('DB_CONN_MAX_AGE', '600')),  # Connection pooling: 10 mins
+            'CONN_HEALTH_CHECKS': True,
+        }
     }
-}
+
+else:
+    if not DEBUG:
+        raise ImproperlyConfigured("DB_NAME must be set when DEBUG=False!")
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+        }
+    }
 
 # Password validation
 # https://docs.djangoproject.com/en/6.0/ref/settings/#auth-password-validators
@@ -302,6 +326,7 @@ CSRF_COOKIE_SECURE = USE_HTTPS_IN_PRODUCTION
 # If set to True, all non-HTTPS requests will be redirected to HTTPS.
 # Before enabling this, ensure that your site is properly configured to handle
 # SSL/TLS connections, otherwise you may lock yourself out.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_SSL_REDIRECT = USE_HTTPS_IN_PRODUCTION
 
 # HTTP Strict Transport Security (HSTS)
@@ -318,6 +343,19 @@ SECURE_HSTS_PRELOAD = USE_HTTPS_IN_PRODUCTION
 # LOGGING CONFIGURATION
 # ============================================================================ #
 
+LOGGING_HANDLERS = {
+    'console': {
+        'class': 'logging.StreamHandler',
+    },
+}
+if DEBUG:
+    LOGGING_HANDLERS['audit_file'] = {
+        'level': 'INFO',
+        'class': 'logging.FileHandler',
+        'filename': BASE_DIR / 'audit.log',
+        'formatter': 'audit_format',
+    }
+
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,
@@ -327,17 +365,7 @@ LOGGING = {
             'style': '{',
         },
     },
-    'handlers': {
-        'console': {
-            'class': 'logging.StreamHandler',
-        },
-        'audit_file': {
-            'level': 'INFO',
-            'class': 'logging.FileHandler',
-            'filename': BASE_DIR / 'audit.log',
-            'formatter': 'audit_format',
-        },
-    },
+    'handlers': LOGGING_HANDLERS,
     'root': {
         'handlers': ['console'],
         'level': 'WARNING',
@@ -349,11 +377,15 @@ LOGGING = {
             'propagate': False,
         },
         'audit': {
-            'handlers': ['audit_file', 'console'],
+            'handlers': ['audit_file', 'console'] if DEBUG else ['console'],
             'level': 'INFO',
             'propagate': False,
         },
     },
 }
+
+# Allow up to 6 MB JSON/form request bodies so 5 MB base64 camera uploads reach
+# application-level validation and return structured JSON errors.
+DATA_UPLOAD_MAX_MEMORY_SIZE = 6 * 1024 * 1024
 
 

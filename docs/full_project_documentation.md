@@ -15,7 +15,7 @@ The Myopia Study platform is a role-based data collection and analytics system f
 - **Research analytics prep:** provide clean CSV/Excel exports for statistical analysis; ensure single baseline per student.
 - **Audit & compliance:** enforce authentication, role-based permissions, and traceability of submissions.
 - **Offline tolerance (frontend):** queue mutations client-side when offline and replay when network returns.
-- **Multi-platform reach:** extend the same API to React Native/Flutter clients without fragmenting auth logic.
+- **Multi-platform reach:** extend the same API to mobile clients without fragmenting auth logic.
 
 ## 3. System Architecture
 - **Backend:** Django 6 + DRF; SimpleJWT for token issuance; custom middleware `JWTAuthenticationMiddleware` for cookie-based sliding sessions; PostgreSQL for persistence.
@@ -82,7 +82,7 @@ The Myopia Study platform is a role-based data collection and analytics system f
 - **Offline queue:** Mutations are queued in `localStorage` under `myopia_offline_queue` and replayed when `online` event fires.
 
 ## 11. Mobile/Multiplatform Strategy
-- **Recommended stack:** React Native (Expo) + TypeScript with generated API client; Flutter alternative acceptable.
+- **Recommended stack:** React Native (Expo) + TypeScript with generated API client.
 - **Auth for mobile:** Store tokens in Keychain/Keystore; use Bearer headers; on 401 attempt refresh then logout.
 - **Shared contract:** Generate OpenAPI spec and codegen clients for both web and mobile to avoid drift.
 - **Data sync:** Use pagination + �since� filters (future enhancement) to minimize payloads over mobile networks.
@@ -126,7 +126,7 @@ The Myopia Study platform is a role-based data collection and analytics system f
 ## 18. Testing Strategy
 - **Backend:** DRF API tests for auth, baseline uniqueness, role guards, exports/imports; model tests for constraints.
 - **Frontend:** Component/DOM tests (e.g., Jest + Testing Library) for form validation and offline queue; Lighthouse CI for perf/accessibility regression.
-- **Mobile:** E2E flows with Detox (RN) or integration tests in Flutter.
+- **Mobile:** E2E flows with Detox (RN) or mobile integration tests.
 
 ## 19. Deployment & DevOps
 - Collect static (`python manage.py collectstatic`); run migrations; set `DEBUG=False`; configure `ALLOWED_HOSTS`.
@@ -157,7 +157,7 @@ The Myopia Study platform is a role-based data collection and analytics system f
 
 ## 24. Roadmap (3�6 months)
 - Add SimpleJWT blacklist + refresh rotation and device-level revocation.
-- Generate and publish OpenAPI spec; codegen clients for TS and Dart.
+- Generate and publish OpenAPI spec; codegen client for TypeScript.
 - Add pagination/since filters for mobile sync; add caching headers/ETags.
 - Improve accessibility per Lighthouse report; add meta descriptions.
 - Introduce feature flags for form questions; add versioning to `/api/v1`.

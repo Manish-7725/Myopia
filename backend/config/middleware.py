@@ -8,24 +8,20 @@ class AuditLoggingMiddleware:
     Logs access to sensitive endpoints.
     """
     def __init__(self, get_response):
-        self.get_response = self._get_response_wrapper(get_response)
-
-    def _get_response_wrapper(self, get_response):
-        def wrapper(request):
-            response = get_response(request)
-            if request.path.startswith('/api/'):
-                user_obj = getattr(request, 'user', None)
-                if user_obj and user_obj.is_authenticated:
-                    user = user_obj.username
-                else:
-                    user = 'Anonymous'
-                ip = request.META.get('REMOTE_ADDR')
-                logger.info(f"AUDIT: User '{user}' (IP: {ip}) accessed '{request.path}' via {request.method} - Status {response.status_code}")
-            return response
-        return wrapper
+        self.get_response = get_response
 
     def __call__(self, request):
-        return self._get_response_wrapper(self.get_response)(request)
+        response = self.get_response(request)
+        if request.path.startswith('/api/'):
+            user_obj = getattr(request, 'user', None)
+            if user_obj and user_obj.is_authenticated:
+                user = user_obj.username
+            else:
+                user = 'Anonymous'
+            x_forwarded = request.META.get('HTTP_X_FORWARDED_FOR')
+            ip = x_forwarded.split(',')[0].strip() if x_forwarded else request.META.get('REMOTE_ADDR')
+            logger.info(f"AUDIT: User '{user}' (IP: {ip}) accessed '{request.path}' via {request.method} - Status {response.status_code}")
+        return response
 
 class BrokenPipeLoggingMiddleware:
     """
