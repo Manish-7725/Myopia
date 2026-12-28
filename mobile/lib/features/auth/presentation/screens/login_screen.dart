@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile/core/auth/local_auth_service.dart';
 import 'package:mobile/core/constants/api_endpoints.dart';
@@ -52,11 +53,29 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _showServerSettingsDialog() async {
+    final previousUrl = ApiEndpoints.baseUrl;
     final updated = await showDialog<bool>(
       context: context,
       builder: (ctx) => _ServerSettingsDialog(storage: _storage),
     );
     if (updated == true && mounted) {
+      if (ApiEndpoints.baseUrl != previousUrl) {
+        await _storage.clearAll();
+        if (!mounted) return;
+        setState(() {
+          _biometricAvailable = false;
+          _savedUsername = null;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Server changed. Previous session was cleared; please sign in.',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
       setState(() {});
     }
   }
@@ -149,8 +168,8 @@ class _LoginScreenState extends State<LoginScreen> {
         final email = e.email.isNotEmpty
             ? e.email
             : (_usernameController.text.contains('@')
-                ? _usernameController.text.trim()
-                : '');
+                  ? _usernameController.text.trim()
+                  : '');
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(e.message),
@@ -356,18 +375,12 @@ class _LoginScreenState extends State<LoginScreen> {
             alignment: WrapAlignment.center,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text(
-                "Don't have an account? ",
-                style: TextStyle(color: muted),
-              ),
+              Text("Don't have an account? ", style: TextStyle(color: muted)),
               TextButton(
                 onPressed: () => AppRouter.pushSignup(context),
                 child: Text(
                   'Sign Up',
-                  style: TextStyle(
-                    color: accent,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: TextStyle(color: accent, fontWeight: FontWeight.bold),
                 ),
               ),
             ],
@@ -511,11 +524,14 @@ class _ServerSettingsDialogState extends State<_ServerSettingsDialog> {
             final navigator = Navigator.of(context);
             final normalized = ApiEndpoints.normalizeBaseUrl(_controller.text);
             final uri = Uri.tryParse(normalized);
-            if (uri == null ||
-                !(uri.scheme == 'http' || uri.scheme == 'https') ||
-                uri.host.isEmpty) {
+            final validScheme = kReleaseMode
+                ? (uri?.scheme == 'https')
+                : (uri?.scheme == 'http' || uri?.scheme == 'https');
+            if (uri == null || !validScheme || uri.host.isEmpty) {
               setState(() {
-                _errorText = 'Enter a valid http:// or https:// URL';
+                _errorText = kReleaseMode
+                    ? 'Enter a valid https:// URL'
+                    : 'Enter a valid http:// or https:// URL';
               });
               return;
             }

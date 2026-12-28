@@ -12,6 +12,7 @@ import 'package:mobile/core/theme/app_theme.dart';
 import 'package:mobile/features/auth/presentation/session_lock_gate.dart';
 
 class _AuthStubAdapter implements HttpClientAdapter {
+  bool _closed = false;
   final Future<ResponseBody> Function(RequestOptions options) handler;
   _AuthStubAdapter(this.handler);
 
@@ -20,11 +21,17 @@ class _AuthStubAdapter implements HttpClientAdapter {
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
-  ) =>
-      handler(options);
+  ) {
+    if (_closed) {
+      throw StateError("Can't establish connection after the adapter was closed.");
+    }
+    return handler(options);
+  }
 
   @override
-  void close({bool force = false}) {}
+  void close({bool force = false}) {
+    _closed = true;
+  }
 }
 
 ResponseBody _json(Object body, int status) {
@@ -204,4 +211,205 @@ void main() {
     expect(find.text('Session Locked'), findsNothing);
     expect(find.text('Active Clinical Screen'), findsOneWidget);
   });
+
+  test('ApiClient keeps shared adapter open across token refresh and handles missing refresh', () async {
+    final client = ApiClient();
+    final originalAdapter = client.dio.httpClientAdapter;
+    final originalExpired = client.onSessionExpired;
+    addTearDown(() {
+      client.dio.httpClientAdapter = originalAdapter;
+      client.onSessionExpired = originalExpired;
+    });
+
+    final storage = SecureStorageService();
+    await storage.saveAuthData(
+      accessToken: 'stale-access',
+      refreshToken: 'valid-refresh',
+      role: 'user',
+      username: 'dr_camp',
+    );
+
+    int overviewCalls = 0;
+    client.dio.httpClientAdapter = _AuthStubAdapter((options) async {
+      if (options.path == ApiEndpoints.refreshToken) {
+        return _json({'access': 'fresh-access', 'refresh': 'fresh-refresh'}, 200);
+      }
+      overviewCalls++;
+      if (overviewCalls == 1) {
+        return _json({'detail': 'Expired'}, 401);
+      }
+      return _json({'total_students': 4}, 200);
+    });
+
+    final firstResp = await client.dio.get(ApiEndpoints.userOverview);
+    expect(firstResp.statusCode, 200);
+    expect(await storage.getAccessToken(), 'fresh-access');
+
+    // A subsequent request must reuse the open shared adapter without StateError.
+    final secondResp = await client.dio.get(ApiEndpoints.userOverview);
+    expect(secondResp.statusCode, 200);
+
+    // 401 without a stored refresh token must clear credentials and fire onSessionExpired.
+    await storage.saveAuthData(
+      accessToken: 'stale-access-no-refresh',
+      refreshToken: '',
+      role: 'user',
+      username: 'dr_camp',
+    );
+    bool expiredFired = false;
+    client.onSessionExpired = () => expiredFired = true;
+    client.dio.httpClientAdapter = _AuthStubAdapter(
+      (_) async => _json({'detail': 'Unauthorized'}, 401),
+    );
+
+    await expectLater(
+      client.dio.get(ApiEndpoints.userOverview),
+      throwsA(isA<DioException>()),
+    );
+    expect(expiredFired, isTrue);
+    expect(await storage.getAccessToken(), isNull);
+  });
+
+  testWidgets('SessionLockGate keeps child state across lock/unlock and logs out expired session', (
+    WidgetTester tester,
+  ) async {
+    final storage = SecureStorageService();
+    await storage.saveAuthData(
+      accessToken: 'tok',
+      refreshToken: 'ref',
+      role: 'user',
+      username: 'dr_camp',
+    );
+    final futureExp = (DateTime.now().millisecondsSinceEpoch ~/ 1000) + 3600;
+    await storage.saveSessionExpiresAt(futureExp);
+
+    var currentNow = DateTime(2026, 12, 27, 10, 0);
+    var passwordFallbackCount = 0;
+    final fakeAuth = LocalAuthService(
+      supportOverride: () async => true,
+      authenticateOverride: (_) async => true,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: SessionLockGate(
+          storage: storage,
+          localAuthService: fakeAuth,
+          nowProvider: () => currentNow,
+          onSignInWithPassword: () => passwordFallbackCount++,
+          child: const _StatefulFormCounter(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Increment'));
+    await tester.pump();
+    expect(find.text('Form Count: 1'), findsOneWidget);
+
+    // Lock for 10 min then unlock -> child StatefulWidget state must remain intact.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    currentNow = currentNow.add(const Duration(minutes: 10));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Session Locked'), findsOneWidget);
+
+    await tester.tap(find.text('Unlock with Fingerprint / Face ID'));
+    await tester.pumpAndSettle();
+    expect(find.text('Session Locked'), findsNothing);
+    expect(find.text('Form Count: 1'), findsOneWidget);
+
+    // Lock first while session is valid, then expire it before biometric unlock triggers.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    currentNow = currentNow.add(const Duration(minutes: 10));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Unlock with Fingerprint / Face ID'), findsOneWidget);
+
+    final pastExp = (DateTime.now().millisecondsSinceEpoch ~/ 1000) - 30;
+    await storage.saveSessionExpiresAt(pastExp);
+    await tester.tap(find.text('Unlock with Fingerprint / Face ID'));
+    await tester.pumpAndSettle();
+
+    expect(passwordFallbackCount, 1);
+    expect(await storage.getAccessToken(), isNull);
+    expect(await storage.getRefreshToken(), isNull);
+  });
+
+  test('ApiEndpoints enforces HTTPS --dart-define=API_BASE_URL in release builds', () {
+    // Missing or cleartext HTTP API_BASE_URL must fail fast in release mode.
+    expect(
+      () => ApiEndpoints.resolveInitialBaseUrl(
+        isReleaseMode: true,
+        envBaseUrl: '',
+      ),
+      throwsStateError,
+    );
+    expect(
+      () => ApiEndpoints.resolveInitialBaseUrl(
+        isReleaseMode: true,
+        envBaseUrl: 'http://10.0.2.2:8000',
+      ),
+      throwsStateError,
+    );
+    expect(
+      () => ApiEndpoints.setBaseUrl(
+        'http://api.myopiastudy.org',
+        isReleaseMode: true,
+      ),
+      throwsArgumentError,
+    );
+
+    // Valid HTTPS URL succeeds and strips trailing slashes.
+    final resolved = ApiEndpoints.resolveInitialBaseUrl(
+      isReleaseMode: true,
+      envBaseUrl: 'https://api.myopiastudy.org///',
+    );
+    expect(resolved, 'https://api.myopiastudy.org');
+
+    // Debug builds still default cleanly to emulator/loopback when unset.
+    expect(
+      ApiEndpoints.resolveInitialBaseUrl(
+        isReleaseMode: false,
+        envBaseUrl: '',
+        isAndroidOverride: true,
+      ),
+      ApiEndpoints.emulatorAndroidBaseUrl,
+    );
+    expect(
+      ApiEndpoints.resolveInitialBaseUrl(
+        isReleaseMode: false,
+        envBaseUrl: '',
+        isAndroidOverride: false,
+      ),
+      ApiEndpoints.loopbackBaseUrl,
+    );
+  });
+}
+
+class _StatefulFormCounter extends StatefulWidget {
+  const _StatefulFormCounter();
+
+  @override
+  State<_StatefulFormCounter> createState() => _StatefulFormCounterState();
+}
+
+class _StatefulFormCounterState extends State<_StatefulFormCounter> {
+  int _count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Column(
+        children: [
+          Text('Form Count: $_count'),
+          ElevatedButton(
+            onPressed: () => setState(() => _count++),
+            child: const Text('Increment'),
+          ),
+        ],
+      ),
+    );
+  }
 }

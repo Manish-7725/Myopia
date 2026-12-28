@@ -64,14 +64,16 @@ class VerificationRequiredException implements Exception {
 }
 
 class AuthRepository {
-  static final Options _skipAuthOptions = Options(extra: const {'skipAuth': true});
+  static final Options _skipAuthOptions = Options(
+    extra: const {'skipAuth': true},
+  );
 
   final Dio _dio;
   final SecureStorageService _storage;
 
   AuthRepository({Dio? dio, SecureStorageService? storage})
-      : _dio = dio ?? ApiClient().dio,
-        _storage = storage ?? SecureStorageService();
+    : _dio = dio ?? ApiClient().dio,
+      _storage = storage ?? SecureStorageService();
 
   // 2. The Login Request
   Future<Map<String, dynamic>> login({
@@ -100,15 +102,11 @@ class AuthRepository {
         final userObj = rawUser is Map
             ? Map<String, dynamic>.from(rawUser)
             : const <String, dynamic>{};
-        final loggedInUsername = userObj['username']?.toString() ?? username.trim();
+        final loggedInUsername =
+            userObj['username']?.toString() ?? username.trim();
 
-        // Clear stale offline mutations if a different clinician signs in
-        final previousOwner = await _storage.getQueueOwner();
-        if (previousOwner != null &&
-            previousOwner.isNotEmpty &&
-            previousOwner.toLowerCase() != loggedInUsername.toLowerCase()) {
-          await SyncService(dio: _dio).clearQueue();
-        }
+        // Offline queues are isolated per clinician username in SyncService, so
+        // signing in as a different clinician never wipes or cross-syncs prior PHI.
         await _storage.saveQueueOwner(loggedInUsername);
 
         // Save tokens securely in phone's KeyStore:
@@ -223,7 +221,8 @@ class AuthRepository {
       }
     } on DioException catch (e) {
       throw Exception(
-        _extractServerError(e) ?? 'Network error during verification: ${e.message}',
+        _extractServerError(e) ??
+            'Network error during verification: ${e.message}',
       );
     }
   }
@@ -306,7 +305,9 @@ class AuthRepository {
 
   Future<String> _profileEndpoint() async {
     final role = (await _storage.getUserRole())?.toLowerCase();
-    return role == 'admin' ? ApiEndpoints.adminProfile : ApiEndpoints.userProfile;
+    return role == 'admin'
+        ? ApiEndpoints.adminProfile
+        : ApiEndpoints.userProfile;
   }
 
   // 11. Fetch authenticated clinician profile (GET /api/user/profile/ or /api/admin/profile/)
@@ -344,27 +345,38 @@ class AuthRepository {
     final wantsPasswordChange = newPassword != null && newPassword.isNotEmpty;
     if (wantsPasswordChange) {
       if (currentPassword == null || currentPassword.isEmpty) {
-        throw Exception('Current password is required to change your password.');
+        throw Exception(
+          'Current password is required to change your password.',
+        );
       }
       payload['current_password'] = currentPassword;
       payload['password'] = newPassword;
     }
 
     try {
+      final previousUsername = await _storage.getUsername();
       final endpoint = await _profileEndpoint();
-      final response = await _dio.put(
-        endpoint,
-        data: payload,
-      );
+      final response = await _dio.put(endpoint, data: payload);
       if (response.statusCode == 200 && response.data is Map) {
         final result = ProfileUpdateResult.fromJson(
           Map<String, dynamic>.from(response.data as Map),
         );
         if (!result.requiresReauth && result.user.username.isNotEmpty) {
+          if (previousUsername != null &&
+              previousUsername.trim().isNotEmpty &&
+              previousUsername.trim().toLowerCase() !=
+                  result.user.username.trim().toLowerCase()) {
+            await SyncService(dio: _dio).migrateQueueOwner(
+              fromOwner: previousUsername,
+              toOwner: result.user.username,
+            );
+          }
           await _storage.saveUsername(result.user.username);
+          await _storage.saveQueueOwner(result.user.username);
         }
         return result;
       }
+
       throw Exception('Failed to update profile');
     } on DioException catch (e) {
       throw Exception(_extractServerError(e) ?? 'Network error: ${e.message}');

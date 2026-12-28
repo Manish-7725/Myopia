@@ -95,7 +95,7 @@ class _ClinicalEntryWizardState extends State<ClinicalEntryWizard> {
     }
 
     int camIndex = cameras.indexWhere(
-      (c) => c.lensDirection == CameraLensDirection.front,
+      (c) => c.lensDirection == CameraLensDirection.back,
     );
     if (camIndex == -1) camIndex = 0;
 
@@ -105,6 +105,8 @@ class _ClinicalEntryWizardState extends State<ClinicalEntryWizard> {
       enableAudio: false,
     );
 
+    Future<void>? pendingCapture;
+    bool isTakingPicture = false;
     try {
       await controller.initialize();
       if (!mounted) return;
@@ -179,43 +181,75 @@ class _ClinicalEntryWizardState extends State<ClinicalEntryWizard> {
                       children: [
                         FloatingActionButton(
                           backgroundColor: AppTheme.primaryColor,
-                          onPressed: () async {
-                            try {
-                              final file = await controller.takePicture();
-                              final tempFile = File(file.path);
-                              final Uint8List bytes;
-                              try {
-                                bytes = await tempFile.readAsBytes();
-                              } finally {
-                                try {
-                                  if (await tempFile.exists()) {
-                                    await tempFile.delete();
+                          onPressed: isTakingPicture
+                              ? null
+                              : () async {
+                                  if (isTakingPicture ||
+                                      controller.value.isTakingPicture) {
+                                    return;
                                   }
-                                } catch (_) {}
-                              }
-                              final base64Str =
-                                  'data:image/jpeg;base64,${base64Encode(bytes)}';
+                                  final messenger = ScaffoldMessenger.of(
+                                    context,
+                                  );
+                                  setSheetState(() => isTakingPicture = true);
+                                  pendingCapture = () async {
+                                    try {
+                                      final file = await controller
+                                          .takePicture();
+                                      final tempFile = File(file.path);
+                                      final Uint8List bytes;
+                                      try {
+                                        bytes = await tempFile.readAsBytes();
+                                      } finally {
+                                        try {
+                                          if (await tempFile.exists()) {
+                                            await tempFile.delete();
+                                          }
+                                        } catch (_) {}
+                                      }
+                                      final base64Str =
+                                          'data:image/jpeg;base64,${base64Encode(bytes)}';
 
-                              if (!mounted) return;
-                              setState(() {
-                                _faceImageBytes = bytes;
-                                _base64FaceImage = base64Str;
-                              });
-
-                              if (ctx.mounted) Navigator.pop(ctx);
-                            } catch (e) {
-                              if (!mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text('Failed to take photo: $e'),
+                                      if (mounted) {
+                                        setState(() {
+                                          _faceImageBytes = bytes;
+                                          _base64FaceImage = base64Str;
+                                        });
+                                      }
+                                      if (ctx.mounted) Navigator.pop(ctx);
+                                    } catch (e) {
+                                      if (mounted) {
+                                        messenger.showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              'Failed to take photo: $e',
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                    } finally {
+                                      if (ctx.mounted) {
+                                        setSheetState(
+                                          () => isTakingPicture = false,
+                                        );
+                                      }
+                                    }
+                                  }();
+                                  await pendingCapture;
+                                },
+                          child: isTakingPicture
+                              ? const SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.camera_alt,
+                                  color: Colors.white,
                                 ),
-                              );
-                            }
-                          },
-                          child: const Icon(
-                            Icons.camera_alt,
-                            color: Colors.white,
-                          ),
                         ),
                       ],
                     ),
@@ -237,6 +271,11 @@ class _ClinicalEntryWizardState extends State<ClinicalEntryWizard> {
         );
       }
     } finally {
+      if (pendingCapture != null) {
+        try {
+          await pendingCapture;
+        } catch (_) {}
+      }
       await controller.dispose();
     }
   }
@@ -355,16 +394,17 @@ class _ClinicalEntryWizardState extends State<ClinicalEntryWizard> {
         return;
       }
       final parsedAge = int.tryParse(ageText);
-      if (parsedAge == null || parsedAge < 1 || parsedAge > 25) {
+      if (parsedAge == null || parsedAge < 3 || parsedAge > 25) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Please enter a valid Age between 1 and 25'),
+            content: Text('Please enter a valid Age between 3 and 25'),
             backgroundColor: AppTheme.warningColor,
           ),
         );
         return;
       }
     }
+
     if (_currentStep < 4) {
       setState(() => _currentStep++);
     } else {
@@ -372,11 +412,46 @@ class _ClinicalEntryWizardState extends State<ClinicalEntryWizard> {
     }
   }
 
+  Future<void> _handleCloseAttempt() async {
+    final hasProgress =
+        _currentStep > 0 ||
+        _nameController.text.trim().isNotEmpty ||
+        _ageController.text.trim().isNotEmpty ||
+        _faceImageBytes != null;
+    if (!hasProgress) {
+      widget.onFinished();
+      return;
+    }
+
+    final shouldDiscard = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Discard Screening?'),
+        content: const Text(
+          'You  have unsaved student details or a photo. Closing now will lose this screening.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Keep Editing'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    if (shouldDiscard == true && mounted) {
+      widget.onFinished();
+    }
+  }
+
   void _handleStepCancel() {
     if (_currentStep > 0) {
       setState(() => _currentStep--);
     } else {
-      widget.onFinished();
+      _handleCloseAttempt();
     }
   }
 
@@ -389,22 +464,23 @@ class _ClinicalEntryWizardState extends State<ClinicalEntryWizard> {
         title: const Text('New Clinical Examination'),
         leading: IconButton(
           icon: const Icon(Icons.close),
-          onPressed: widget.onFinished,
+          onPressed: _handleCloseAttempt,
         ),
       ),
+
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: isTablet ? 800 : double.infinity,
             ),
+
             child: Stepper(
-                    type: StepperType.vertical,
-                    currentStep: _currentStep,
-                    onStepContinue: _handleStepContinue,
-                    onStepCancel: _handleStepCancel,
-                    controlsBuilder: (context, details) =>
-                        const SizedBox.shrink(),
+              type: StepperType.vertical,
+              currentStep: _currentStep,
+              onStepContinue: _handleStepContinue,
+              onStepCancel: _handleStepCancel,
+              controlsBuilder: (context, details) => const SizedBox.shrink(),
               steps: [
                 Step(
                   title: const Text('Demographics'),
@@ -414,6 +490,7 @@ class _ClinicalEntryWizardState extends State<ClinicalEntryWizard> {
                       : StepState.indexed,
                   content: _buildStepDemographics(),
                 ),
+
                 Step(
                   title: const Text('Ocular Exam'),
                   isActive: _currentStep >= 1,
@@ -435,6 +512,7 @@ class _ClinicalEntryWizardState extends State<ClinicalEntryWizard> {
                     ],
                   ),
                 ),
+                
                 Step(
                   title: const Text('Lifestyle'),
                   isActive: _currentStep >= 2,
@@ -519,10 +597,7 @@ class _ClinicalEntryWizardState extends State<ClinicalEntryWizard> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        VisitDateSelectorCard(
-          form: _form,
-          onChanged: () => setState(() {}),
-        ),
+        VisitDateSelectorCard(form: _form, onChanged: () => setState(() {})),
         // Biometric Face Photo Avatar
         Center(
           child: Column(
@@ -714,10 +789,7 @@ class _ClinicalEntryWizardState extends State<ClinicalEntryWizard> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        AwarenessSection(
-          form: _form,
-          onChanged: () => setState(() {}),
-        ),
+        AwarenessSection(form: _form, onChanged: () => setState(() {})),
         DynamicQuestionsSection(
           controller: _dynamicController,
           sections: const ['E'],
@@ -790,7 +862,8 @@ class _ClinicalEntryWizardState extends State<ClinicalEntryWizard> {
                       : _schoolController.text,
                 ),
                 _buildSummaryRow('Parental Myopia', _parentalMyopia),
-                if (_birthOrder != null || _numSiblingsController.text.isNotEmpty)
+                if (_birthOrder != null ||
+                    _numSiblingsController.text.isNotEmpty)
                   _buildSummaryRow(
                     'Family',
                     'Siblings: ${_numSiblingsController.text.isEmpty ? '-' : _numSiblingsController.text} | Order: ${_birthOrder ?? '-'}',

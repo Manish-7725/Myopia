@@ -1,4 +1,5 @@
 import os
+import sys
 from datetime import timedelta
 from pathlib import Path
 from django.core.exceptions import ImproperlyConfigured
@@ -34,6 +35,7 @@ SECRET_KEY = os.getenv("SECRET_KEY", "django-insecure-nuclear-option-key-12345")
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = env_bool("DEBUG", True)
+TESTING = "test" in sys.argv or any("pytest" in arg for arg in sys.argv)
 
 # Fail-fast security check: Never allow production deployment with the insecure default key
 if not DEBUG and SECRET_KEY == "django-insecure-nuclear-option-key-12345":
@@ -112,17 +114,38 @@ STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATIC_ROOT.mkdir(parents=True, exist_ok=True)
 
+GCS_BUCKET_NAME = os.getenv("GCS_BUCKET_NAME", "").strip()
+GCS_EXPORT_URL_EXPIRATION_SECONDS = int(os.getenv("GCS_EXPORT_URL_EXPIRATION_SECONDS") or "900")
+GCS_SIGNING_SERVICE_ACCOUNT_EMAIL = os.getenv("GCS_SIGNING_SERVICE_ACCOUNT_EMAIL", "").strip()
+
 STORAGES = {
-    "default": {
-        "BACKEND": "django.core.files.storage.FileSystemStorage",
-    },
+    "default": (
+        {
+            "BACKEND": "storages.backends.gcloud.GoogleCloudStorage",
+            "OPTIONS": {
+                "bucket_name": GCS_BUCKET_NAME,
+                "default_acl": None,
+                "querystring_auth": True,
+                "expiration": timedelta(seconds=GCS_EXPORT_URL_EXPIRATION_SECONDS),
+            },
+        }
+        if GCS_BUCKET_NAME
+        else {
+            "BACKEND": "django.core.files.storage.FileSystemStorage",
+        }
+    ),
     "staticfiles": {
-        "BACKEND": "whitenoise.storage.CompressedStaticFilesStorage",
+        "BACKEND": (
+            "whitenoise.storage.CompressedManifestStaticFilesStorage"
+            if (not DEBUG and not TESTING)
+            else "whitenoise.storage.CompressedStaticFilesStorage"
+        ),
     },
 }
 
 STATICFILES_DIRS = [
-    BASE_DIR.parent / "frontend",
+    ("css", BASE_DIR.parent / "frontend" / "css"),
+    ("js", BASE_DIR.parent / "frontend" / "js"),
 ]
 
 # If you will serve frontend from /var/www/myopia_frontend in production, set STATICFILES_DIRS accordingly.
@@ -143,14 +166,14 @@ REST_FRAMEWORK = {
         'rest_framework.throttling.ScopedRateThrottle',
     ],
     'DEFAULT_THROTTLE_RATES': {
-        'anon': '100/day',
-        'user': '1000/day',
-        'auth': '20/minute',
-        'face_register': '20/hour',
-        'face_identify': '50/hour',
-        'face_detect': '100/hour',
-        'face_analyze': '60/hour',
-        'otp': '5/minute',
+        'anon': os.getenv('THROTTLE_RATE_ANON', '100/day'),
+        'user': os.getenv('THROTTLE_RATE_USER', '5000/day'),
+        'auth': os.getenv('THROTTLE_RATE_AUTH', '20/minute'),
+        'face_register': os.getenv('THROTTLE_RATE_FACE_REGISTER', '200/hour'),
+        'face_identify': os.getenv('THROTTLE_RATE_FACE_IDENTIFY', '300/hour'),
+        'face_detect': os.getenv('THROTTLE_RATE_FACE_DETECT', '300/hour'),
+        'face_analyze': os.getenv('THROTTLE_RATE_FACE_ANALYZE', '200/hour'),
+        'otp': os.getenv('THROTTLE_RATE_OTP', '5/minute'),
     },
 
     'DEFAULT_FILTER_BACKENDS': (
@@ -158,6 +181,8 @@ REST_FRAMEWORK = {
     ),
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',    'PAGE_SIZE': 50,
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    'NUM_PROXIES': int (os.getenv('NUM_PROXIES')or  ('0' if DEBUG
+    else '1')),
 }
 
 SPECTACULAR_SETTINGS = {
@@ -166,6 +191,7 @@ SPECTACULAR_SETTINGS = {
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,
     'COMPONENT_SPLIT_REQUEST': True,
+    'SERVE_PERMISSIONS': ['backend.core.permissions.IsAdmin'],
 }
 
 SIMPLE_JWT = {
@@ -208,7 +234,7 @@ ALLOWED_HOSTS = ["*"] if DEBUG else env_list("ALLOWED_HOSTS", "localhost,127.0.0
 
 CSRF_TRUSTED_ORIGINS = env_list(
     "CSRF_TRUSTED_ORIGINS",
-    "http://127.0.0.1,http://localhost,http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:5500,http://127.0.0.1:3000,http://localhost:3000,http://65.1.105.187",
+    "http://127.0.0.1,http://localhost,http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:5500,http://127.0.0.1:3000,http://localhost:3000",
 )
 
 
@@ -276,31 +302,35 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 # Cache Configuration
-# https://docs.djangoproject.com/en/6.0/topics/cache/
-CACHES = {
-    'default': {
-        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
-        'LOCATION': 'myopia-cache',
-        'OPTIONS': {
-            'MAX_ENTRIES': 1000
-        },
-        'KEY_PREFIX': 'myopia',
-        'TIMEOUT': 3600,  # 1 hour default
+# Uses Memorystore / Redis when REDIS_URL is set (required for multi-instance production);
+# falls back to LocMemCache for single-process local development and tests.
+REDIS_URL = os.getenv("REDIS_URL", "").strip()
+if REDIS_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django_redis.cache.RedisCache",
+            "LOCATION": REDIS_URL,
+            "OPTIONS": {
+                "CLIENT_CLASS": "django_redis.client.DefaultClient",
+                "SOCKET_CONNECT_TIMEOUT": 5,
+                "SOCKET_TIMEOUT": 5,
+            },
+            "KEY_PREFIX": "myopia",
+            "TIMEOUT": 3600,
+        }
     }
-}
-
-# In production, configure Redis:
-# CACHES = {
-#     'default': {
-#         'BACKEND': 'django.core.cache.backends.redis.RedisCache',
-#         'LOCATION': 'redis://127.0.0.1:6379/1',
-#         'OPTIONS': {
-#             'CLIENT_CLASS': 'django_redis.client.DefaultClient',
-#         },
-#         'KEY_PREFIX': 'myopia',
-#         'TIMEOUT': 3600,
-#     }
-# }
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "myopia-cache",
+            "OPTIONS": {
+                "MAX_ENTRIES": 1000,
+            },
+            "KEY_PREFIX": "myopia",
+            "TIMEOUT": 3600,
+        }
+    }
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
 MEDIA_URL = '/media/'
@@ -328,6 +358,7 @@ CSRF_COOKIE_SECURE = USE_HTTPS_IN_PRODUCTION
 # SSL/TLS connections, otherwise you may lock yourself out.
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_SSL_REDIRECT = USE_HTTPS_IN_PRODUCTION
+SECURE_REDIRECT_EXEMPT = [r"^healthz/$"]
 
 # HTTP Strict Transport Security (HSTS)
 # Tells the browser to always use HTTPS for your domain for the specified duration.

@@ -5,6 +5,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile/core/theme/app_theme.dart';
 import 'package:mobile/features/biometrics/data/biometric_repository.dart';
+import 'package:go_router/go_router.dart';
+import 'package:mobile/core/routing/app_router.dart';
 
 /// Standalone ephemeral eye-image capture and pre-screening analysis tool.
 ///
@@ -12,7 +14,8 @@ import 'package:mobile/features/biometrics/data/biometric_repository.dart';
 /// to the clinical database unless the clinician explicitly starts a screening.
 class EyeAnalysisScreen extends StatefulWidget {
   final BiometricRepository? repository;
-  final Future<Uint8List?> Function(ImageSource source)? imageBytesPickerOverride;
+  final Future<Uint8List?> Function(ImageSource source)?
+  imageBytesPickerOverride;
   final VoidCallback? onStartScreening;
 
   const EyeAnalysisScreen({
@@ -59,6 +62,13 @@ class _EyeAnalysisScreenState extends State<EyeAnalysisScreen> {
       }
 
       if (!mounted) return;
+      if (bytes != null && bytes.lengthInBytes > 5 * 1024 * 1024) {
+        _showSnackBar(
+          'Selected image exceeds the 5 MB limit. Please choose a smaller photo.',
+          AppTheme.warningColor,
+        );
+        return;
+      }
       if (bytes != null && bytes.isNotEmpty) {
         setState(() {
           _selectedImageBytes = bytes;
@@ -120,8 +130,15 @@ class _EyeAnalysisScreenState extends State<EyeAnalysisScreen> {
       widget.onStartScreening!();
       return;
     }
-    Navigator.of(context).pop(true);
-  }
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop(true); }
+      else{
+        GoRouter.maybeOf(context)?.go(
+          AppRoutes.dashboard);
+        
+      }
+    }
 
   void _showSnackBar(String message, Color backgroundColor) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -184,7 +201,11 @@ class _EyeAnalysisScreenState extends State<EyeAnalysisScreen> {
                 color: accent.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(Icons.remove_red_eye_outlined, color: accent, size: 26),
+              child: Icon(
+                Icons.remove_red_eye_outlined,
+                color: accent,
+                size: 26,
+              ),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -224,9 +245,7 @@ class _EyeAnalysisScreenState extends State<EyeAnalysisScreen> {
     );
 
     final galleryButton = OutlinedButton.icon(
-      style: OutlinedButton.styleFrom(
-        side: BorderSide(color: accent),
-      ),
+      style: OutlinedButton.styleFrom(side: BorderSide(color: accent)),
       onPressed: _isBusy ? null : () => _pickImage(ImageSource.gallery),
       icon: Icon(Icons.photo_library_outlined, color: accent),
       label: Text('Gallery Photo', style: TextStyle(color: accent)),
@@ -298,10 +317,7 @@ class _EyeAnalysisScreenState extends State<EyeAnalysisScreen> {
               child: Container(
                 constraints: const BoxConstraints(maxHeight: 240),
                 color: Colors.black12,
-                child: Image.memory(
-                  _selectedImageBytes!,
-                  fit: BoxFit.contain,
-                ),
+                child: Image.memory(_selectedImageBytes!, fit: BoxFit.contain),
               ),
             ),
             const SizedBox(height: 16),
@@ -474,17 +490,18 @@ class _EyeAnalysisScreenState extends State<EyeAnalysisScreen> {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Theme.of(context)
-                      .colorScheme
-                      .surfaceContainerHighest
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest
                       .withValues(alpha: 0.45),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.medical_information_outlined,
-                        size: 18, color: muted),
+                    Icon(
+                      Icons.medical_information_outlined,
+                      size: 18,
+                      color: muted,
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -521,7 +538,8 @@ class _EyeAnalysisScreenState extends State<EyeAnalysisScreen> {
   }
 
   Widget _buildMetricsWrap(BuildContext context, EyeAnalysisMetrics metrics) {
-    final maxGlarePct = (metrics.rightEyeGlareRatio > metrics.leftEyeGlareRatio
+    final maxGlarePct =
+        (metrics.rightEyeGlareRatio > metrics.leftEyeGlareRatio
             ? metrics.rightEyeGlareRatio
             : metrics.leftEyeGlareRatio) *
         100;
@@ -532,10 +550,7 @@ class _EyeAnalysisScreenState extends State<EyeAnalysisScreen> {
       spacing: 10,
       runSpacing: 10,
       children: [
-        _MetricCard(
-          label: 'Sharpness',
-          value: avgSharpness.toStringAsFixed(1),
-        ),
+        _MetricCard(label: 'Sharpness', value: avgSharpness.toStringAsFixed(1)),
         _MetricCard(
           label: 'Glare',
           value: '${maxGlarePct.toStringAsFixed(1)}%',

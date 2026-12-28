@@ -4,7 +4,7 @@ from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.models import update_last_login
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError, IntegrityError, transaction
 from django.middleware.csrf import get_token
 from django.utils.timezone import now
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -27,11 +27,14 @@ from backend.accounts.services import (
     get_user_token_version,
     invalidate_user_sessions,
     is_session_expired,
+    lookup_user_for_login,
     max_session_lifetime_for_client,
     mint_session_tokens,
     resolve_client_type,
+    revoke_logout_tokens,
     revoke_user_tokens,
     set_auth_cookies,
+    validate_username_value,
 )
 
 User = get_user_model()
@@ -85,18 +88,25 @@ def login_api(request):
     Login API. Sets HttpOnly cookies and returns token credentials.
     Accepts username or email + password.
     """
-    login_value = str(request.data.get('username') or '').strip()
+    raw_login_value = request.data.get('username')
     password = request.data.get('password', '')
+
+    if raw_login_value is not None and not isinstance(raw_login_value, str):
+        return Response({'error': 'Username/email must be a string.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if not isinstance(password, str):
+        return Response({'error': 'Password must be a string.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    login_value = (raw_login_value or '').strip()
 
     if not login_value or not password:
         return Response({'error': 'Username/email and password are required.'}, status=status.HTTP_400_BAD_REQUEST)
 
-    username = _resolve_username(login_value)
-
-    try:
-        user = User.objects.get(username__iexact=username)
+    matched_user = lookup_user_for_login(login_value)
+    if matched_user is not None:
+        user = matched_user
         user_exists = True
-    except User.DoesNotExist:
+    else:
         user = User()
         user_exists = False
 
@@ -149,7 +159,13 @@ def signup_api(request):
     if not serializer.is_valid():
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-    user = cast(Any, serializer.save())
+    try:
+        user = cast(Any, serializer.save())
+    except IntegrityError:
+        return Response(
+            {"error": "A user with that username or email already exists."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
 
     otp_sent = False
     try:
@@ -180,7 +196,7 @@ def verify_otp_api(request):
     if not email or not code:
         return Response({'error': 'Email and OTP are required.'}, status=status.HTTP_400_BAD_REQUEST)
 
-    user = User.objects.filter(email__iexact=email, is_active=False).first()
+    user = User.objects.filter(email__iexact=email, is_active=False, profile__email_verified= False).first()
     if not user:
         return Response({'error': 'Invalid or expired verification code.'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -201,7 +217,7 @@ def resend_otp_api(request):
     if not email:
         return Response({'error': 'Email is required.'}, status=status.HTTP_400_BAD_REQUEST)
 
-    user = User.objects.filter(email__iexact=email, is_active=False).first()
+    user = User.objects.filter(email__iexact=email, is_active=False, profile__email_verified=False).first()
     if user:
         allowed, wait_seconds = can_resend(user, purpose=EmailOTP.PURPOSE_SIGNUP)
         if not allowed:
@@ -375,23 +391,38 @@ def refresh_token_api(request):
 @throttle_classes([ScopedRateThrottle])
 def logout_api(request):
     refresh_cookie = settings.SIMPLE_JWT.get('REFRESH_TOKEN_COOKIE', 'refresh_token')
-    body_token = str(request.data.get('refresh') or '').strip()
-    cookie_token = str(request.COOKIES.get(refresh_cookie) or '').strip()
-    using_cookie = not body_token and bool(cookie_token)
+    access_cookie = settings.SIMPLE_JWT.get('ACCESS_TOKEN_COOKIE', 'access_token')
 
+    raw_body_token = request.data.get('refresh')
+    if raw_body_token is not None and not isinstance(raw_body_token, str):
+        return Response({"error": "Refresh token must be a string."}, status=status.HTTP_400_BAD_REQUEST)
+
+    body_token = (raw_body_token or '').strip()
+    cookie_refresh = str(request.COOKIES.get(refresh_cookie) or '').strip()
+    cookie_access = str(request.COOKIES.get(access_cookie) or '').strip()
+
+    auth_header = str(request.META.get('HTTP_AUTHORIZATION') or '').strip()
+    bearer_access = ""
+    if auth_header.lower().startswith("bearer "):
+        bearer_access = auth_header[7:].strip()
+
+    using_cookie = (not body_token and not bearer_access) and (bool(cookie_refresh) or bool(cookie_access))
     if using_cookie:
         enforce_csrf(request)
+        refresh_token_str = cookie_refresh
+        access_token_str = cookie_access
+    else:
+        refresh_token_str = body_token
+        access_token_str = bearer_access
 
-    refresh_token_str = body_token or cookie_token
-    if refresh_token_str:
+    if refresh_token_str or access_token_str:
         try:
-            # Single-device logout blacklists only this device's refresh token so other active
-            # devices (e.g. a field tablet offline) are not unexpectedly kicked out.
-            RefreshToken(refresh_token_str).blacklist()
-        except TokenError:
-            pass
+            revoke_logout_tokens(
+                refresh_token_str=refresh_token_str,
+                access_token_str=access_token_str,
+            )
         except DatabaseError:
-            logger.exception("Database error blacklisting token during logout.")
+            logger.exception("Database error revoking tokens during logout.")
             return Response(
                 {"error": "Unable to complete logout right now. Please try again."},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -404,14 +435,18 @@ def _profile_response(user):
     payload = _serialize_user(user)
     return Response(payload)
 
-
 def _update_profile(request):
     user = request.user
-    username = str(request.data.get("username") or user.username).strip()
+    raw_username = request.data.get("username")
     password = request.data.get("password")
 
-    if not username:
-        return Response({"error": "Username is required."}, status=status.HTTP_400_BAD_REQUEST)
+    if raw_username is None:
+        username = user.username
+    else:
+        try:
+            username = validate_username_value(raw_username)
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
     username_in_use = User.objects.exclude(id=user.id).filter(username__iexact=username).exists()
     if username_in_use:
@@ -420,9 +455,15 @@ def _update_profile(request):
     user.username = username
     password_changed = False
 
+    if password is not None and not isinstance(password, str):
+        return Response(
+            {"error": "Password must be a string."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
     if password:
         current_password = request.data.get("current_password")
-        if not current_password:
+        if not current_password or not isinstance(current_password, str):
             return Response(
                 {"error": "Current password is required to change your password."},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -437,7 +478,10 @@ def _update_profile(request):
         try:
             validate_password(password, user=user)
         except DjangoValidationError as exc:
-            return Response({"password": list(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"password": list(exc.messages)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         user.set_password(password)
         password_changed = True
 
@@ -445,16 +489,18 @@ def _update_profile(request):
     if password_changed:
         update_fields.append("password")
 
-    user.save(update_fields=update_fields)
-
     if password_changed:
-        invalidate_user_sessions(user)
         try:
-            revoke_user_tokens(user)
+            with transaction.atomic():
+                user.save(update_fields=update_fields)
+                invalidate_user_sessions(user)
+                revoke_user_tokens(user)
+        except IntegrityError:
+            return Response({"error": "Username is already in use."}, status=status.HTTP_400_BAD_REQUEST)
         except DatabaseError:
-            logger.exception("Failed to revoke tokens after password change for user_id=%s", user.id)
+            logger.exception("Failed to save password and revoke tokens for user_id=%s", user.id)
             return Response(
-                {"error": "Password saved, but failed to revoke existing sessions. Please contact support."},
+                {"error": "Failed to update password and revoke existing sessions. Please try again."},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
         response = Response(
@@ -466,6 +512,10 @@ def _update_profile(request):
         )
         return clear_auth_cookies(response)
 
+    try:
+        user.save(update_fields=update_fields)
+    except IntegrityError:
+        return Response({"error": "Username is already in use."}, status=status.HTTP_400_BAD_REQUEST)
     return Response({"message": "Profile updated successfully.", "user": _serialize_user(user)})
 
 
@@ -566,6 +616,9 @@ def verify_and_reset_password_api(request):
     new_password = request.data.get('new_password', '')
     confirm_password = request.data.get('confirm_password', '')
 
+    if not isinstance(new_password, str) or not isinstance(confirm_password, str):
+        return Response({'error': 'Password must be a string.'}, status=status.HTTP_400_BAD_REQUEST)
+
     if not email or not otp_code or not new_password:
         return Response({'error': 'Email, OTP code, and new password are required.'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -581,23 +634,24 @@ def verify_and_reset_password_api(request):
     except DjangoValidationError as exc:
         return Response({'error': ' '.join(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
 
-    success, error_msg = verify_otp(
-        user,
-        otp_code,
-        purpose=EmailOTP.PURPOSE_PASSWORD_RESET,
-    )
-    if not success:
-        return Response({'error': error_msg}, status=status.HTTP_400_BAD_REQUEST)
-
-    user.set_password(new_password)
-    user.save(update_fields=['password'])
-    invalidate_user_sessions(user)
     try:
-        revoke_user_tokens(user)
+        with transaction.atomic():
+            success, error_msg = verify_otp(
+                user,
+                otp_code,
+                purpose=EmailOTP.PURPOSE_PASSWORD_RESET,
+            )
+            if not success:
+                return Response({'error': error_msg}, status=status.HTTP_400_BAD_REQUEST)
+
+            user.set_password(new_password)
+            user.save(update_fields=['password'])
+            invalidate_user_sessions(user)
+            revoke_user_tokens(user)
     except DatabaseError:
-        logger.exception("Failed to revoke tokens after password reset for user_id=%s", user.id)
+        logger.exception("Failed to complete password reset for user_id=%s", user.id)
         return Response(
-            {'error': 'Password reset saved, but existing sessions could not be revoked right now.'},
+            {'error': 'Unable to complete password reset right now. Please try again.'},
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
 

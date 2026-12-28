@@ -62,9 +62,13 @@ window.safeSessionStorage = safeSessionStorage;
  */
 const escapeHtml = (str) => {
     if (str === null || str === undefined) return '';
-    const div = document.createElement('div');
-    div.appendChild(document.createTextNode(str));
-    return div.innerHTML;
+    return String(str).replace(/[&<>"']/g, (ch) => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+    }[ch]));
 };
 window.escapeHtml = escapeHtml;
 
@@ -192,53 +196,155 @@ function getCookie(name) {
     return cookieValue;
 }
 
-// --- OFFLINE QUEUE LOGIC ---
-const OFFLINE_QUEUE_KEY = 'myopia_offline_queue';
+const AUTH_STORAGE_KEYS = {
+    ROLE: 'userRole',
+    USER: 'authUser'
+};
+
+const safeParseJson = (raw) => {
+    try { return raw ? JSON.parse(raw) : null; }
+    catch { return null; }
+};
+
+// --- OFFLINE QUEUE LOGIC (USER-SCOPED) ---
+const OFFLINE_QUEUE_PREFIX = 'myopia_offline_queue:';
+
+const normalizeOfflineOwner = (raw) => {
+    const cleaned = String(raw ?? '').trim().toLowerCase().replace(/[^a-z0-9:._-]/g, '_');
+    return cleaned || null;
+};
+
+const getOfflineQueueOwner = () => {
+    const user = safeParseJson(localStorage.getItem(AUTH_STORAGE_KEYS.USER));
+    if (!user || typeof user !== 'object') return null;
+
+    if (user.id !== undefined && user.id !== null && String(user.id).trim() !== '') {
+        return normalizeOfflineOwner(`id:${user.id}`);
+    }
+    if (typeof user.username === 'string' && user.username.trim()) {
+        return normalizeOfflineOwner(`user:${user.username}`);
+    }
+    if (typeof user.email === 'string' && user.email.trim()) {
+        return normalizeOfflineOwner(`email:${user.email}`);
+    }
+    return null;
+};
+
 const OfflineManager = {
-    getQueue: () => {
-        try { return JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]'); } catch (e) { return []; }
+    _isSyncing: false,
+    getActiveOwner: () => getOfflineQueueOwner(),
+    getStorageKey: (explicitOwner = null) => {
+        const owner = explicitOwner ? normalizeOfflineOwner(explicitOwner) : getOfflineQueueOwner();
+        return owner ? `${OFFLINE_QUEUE_PREFIX}${owner}` : null;
     },
-    saveQueue: (q) => localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(q)),
-    addToQueue: (url, options) => {
-        const queue = OfflineManager.getQueue();
-        queue.push({ url, options, timestamp: Date.now(), description: options.description || 'Action' });
-        OfflineManager.saveQueue(queue);
+    getQueue: (explicitOwner = null) => {
+        const owner = explicitOwner ? normalizeOfflineOwner(explicitOwner) : getOfflineQueueOwner();
+        const storageKey = owner ? `${OFFLINE_QUEUE_PREFIX}${owner}` : null;
+        if (!storageKey) return [];
+        try {
+            const parsed = JSON.parse(localStorage.getItem(storageKey) || '[]');
+            if (!Array.isArray(parsed)) return [];
+            return parsed.filter((item) => item && (!item.owner || item.owner === owner));
+        } catch (e) {
+            return [];
+        }
     },
+    saveQueue: (q, explicitOwner = null) => {
+        const storageKey = OfflineManager.getStorageKey(explicitOwner);
+        if (!storageKey) return false;
+        try {
+            if (!Array.isArray(q) || q.length === 0) {
+                localStorage.removeItem(storageKey);
+            } else {
+                localStorage.setItem(storageKey, JSON.stringify(q));
+            }
+            return true;
+        } catch (e) {
+            console.error('Failed to persist offline queue:', e);
+            if (typeof showToast === 'function') {
+                showToast('Browser offline storage is full. Please sync or skip the photos.', 'danger');
+            }
+            return false;
+        }
+    },
+
+    addToQueue: (url, options = {}) => {
+        const owner = getOfflineQueueOwner();
+        if (!owner) {
+            console.warn('Refusing to queue offline request without an authenticated user identity.');
+            return false;
+        }
+        const sanitizedHeaders = { ...(options.headers || {}) };
+        delete sanitizedHeaders['X-CSRFToken'];
+        delete sanitizedHeaders['x-csrftoken'];
+        delete sanitizedHeaders['Authorization'];
+        delete sanitizedHeaders['authorization'];
+
+        const queue = OfflineManager.getQueue(owner);
+        queue.push({
+            url,
+            options: { ...options, headers: sanitizedHeaders },
+            owner,
+            timestamp: Date.now(),
+            description: options.description || 'Action'
+        });
+        return OfflineManager.saveQueue(queue, owner);
+    },
+
     processQueue: async () => {
-        const queue = OfflineManager.getQueue();
+        if (OfflineManager._isSyncing) return;
+        const owner = getOfflineQueueOwner();
+        if (!owner) return;
+
+        const queue = OfflineManager.getQueue(owner);
         if (queue.length === 0) return;
 
+        OfflineManager._isSyncing = true;
         showToast(`Network restored. Syncing ${queue.length} items...`, 'info');
         const remaining = [];
         let synced = 0;
 
-        for (const req of queue) {
-            try {
-                // Drop any stale CSRF header saved before reconnect so makeApiRequest fetches a fresh one.
-                const replayHeaders = { ...(req.options?.headers || {}) };
-                delete replayHeaders['X-CSRFToken'];
-                delete replayHeaders['x-csrftoken'];
-                // Add _isRetry flag to prevent re-queuing
-                await makeApiRequest(req.url, { ...req.options, headers: replayHeaders, _isRetry: true });
-                synced++;
-            } catch (e) {
-                console.error("Sync failed", e);
-                // Keep in queue if network/server error (5xx), discard if client error (4xx)
-                if (!e.status || e.status >= 500) remaining.push(req);
-                else showToast(`Sync failed for ${req.description}: ${e.message}`, 'error');
+        try {
+            for (let i = 0; i < queue.length; i++) {
+                const req = queue[i];
+                // Never replay items if the signed-in clinician changed or logged out mid-sync.
+                if (getOfflineQueueOwner() !== owner) {
+                    remaining.push(...queue.slice(i));
+                    break;
+                }
+                if (req.owner && req.owner !== owner) {
+                    continue;
+                }
+
+                try {
+                    // Drop any stale CSRF header saved before reconnect so makeApiRequest fetches a fresh one.
+                    const replayHeaders = { ...(req.options?.headers || {}) };
+                    delete replayHeaders['X-CSRFToken'];
+                    delete replayHeaders['x-csrftoken'];
+                    // Add _isRetry flag to prevent re-queuing
+                    await makeApiRequest(req.url, { ...req.options, headers: replayHeaders, _isRetry: true });
+                    synced++;
+                } catch (e) {
+                    console.error('Sync failed', e);
+                    // Keep network/5xx and 401 auth errors so re-auth doesn't drop queued screenings
+                    if (!e.status || e.status >= 500 || e.status === 401) remaining.push(req);
+                    else showToast(`Sync failed for ${req.description}: ${e.message}`, 'error');
+                }
             }
-        }
-        OfflineManager.saveQueue(remaining);
-        if (synced > 0) {
-            showToast(`Synced ${synced} items successfully.`, 'success');
-            // Trigger refreshes if available globally
-            if (typeof window.renderForms === 'function') window.renderForms(1, true);
-            if (typeof window.renderFollowups === 'function') window.renderFollowups(1, true);
-            if (typeof window.fetchForms === 'function') window.fetchForms(1);
-            if (typeof window.fetchFollowups === 'function') window.fetchFollowups(1);
+            OfflineManager.saveQueue(remaining, owner);
+            if (synced > 0) {
+                showToast(`Synced ${synced} items successfully.`, 'success');
+                // Trigger refreshes if available globally
+                if (typeof window.fetchForms === 'function') window.fetchForms(1);
+                if (typeof window.fetchFollowups === 'function') window.fetchFollowups(1);
+                if (typeof window.fetchStudents === 'function') window.fetchStudents(1);
+            }
+        } finally {
+            OfflineManager._isSyncing = false;
         }
     }
 };
+window.OfflineManager = OfflineManager;
 
 window.addEventListener('online', () => {
     setTimeout(OfflineManager.processQueue, 1000);
@@ -249,10 +355,6 @@ window.addEventListener('online', () => {
  * @param {string} url 
  * @param {object} options 
  */
-const AUTH_STORAGE_KEYS = {
-    ROLE: 'userRole',
-    USER: 'authUser'
-};
 
 const getStoredAccessToken = () => null;
 const getStoredRefreshToken = () => null;
@@ -566,6 +668,9 @@ const requirePageAccess = (expectedRole = null) => {
     }
 
     IdleSessionManager.start();
+    if (navigator.onLine && OfflineManager.getQueue().length > 0) {
+        setTimeout(OfflineManager.processQueue, 1000);
+    }
     return true;
 };
 
@@ -600,25 +705,26 @@ const withCrossTabRefreshLock = async (fn) => {
     }
     // Fallback mutex via localStorage for browsers without Web Locks API.
     const myId = `${Date.now()}-${Math.random()}`;
-    const waitUntil = Date.now() + 5000;
+    const waitUntil = Date.now() + 9000;
     while (Date.now() < waitUntil) {
-        const raw = localStorage.getItem(AUTH_REFRESH_LOCK_KEY);
-        const existing = raw ? JSON.parse(raw) : null;
+        const existing = safeParseJson(localStorage.getItem(AUTH_REFRESH_LOCK_KEY));
         if (!existing || Date.now() - existing.ts > 8000) {
             localStorage.setItem(AUTH_REFRESH_LOCK_KEY, JSON.stringify({ id: myId, ts: Date.now() }));
-            const verify = JSON.parse(localStorage.getItem(AUTH_REFRESH_LOCK_KEY) || '{}');
+            const verify = safeParseJson(localStorage.getItem(AUTH_REFRESH_LOCK_KEY) || '{}');
             if (verify.id === myId) {
                 try {
                     return await fn();
                 } finally {
-                    const current = JSON.parse(localStorage.getItem(AUTH_REFRESH_LOCK_KEY) || '{}');
+                    const current = safeParseJson(localStorage.getItem(AUTH_REFRESH_LOCK_KEY) || '{}');
                     if (current.id === myId) localStorage.removeItem(AUTH_REFRESH_LOCK_KEY);
                 }
             }
         }
         await new Promise((r) => setTimeout(r, 150));
     }
-    return fn();
+    const lockErr = new Error('Refresh lock held by another tab; please retry.');
+    lockErr.isLockTimeout = true;
+    throw lockErr
 };
 
 const requestAccessTokenRefresh = async () => {
@@ -627,24 +733,22 @@ const requestAccessTokenRefresh = async () => {
     }
 
     refreshPromise = withCrossTabRefreshLock(async () => {
-        try {
-            const csrfToken = await ensureCsrfToken();
-            const headers = {
-                'Content-Type': 'application/json',
-                'X-Client-Type': 'web',
-            };
-            if (csrfToken) headers['X-CSRFToken'] = csrfToken;
-
-            const response = await fetch(`${API_BASE_URL}/token/refresh/`, {
+        const csrfToken = await ensureCsrfToken();
+        const headers = {
+            'Content-Type' : 'application/json',
+            'X-Client-Type' : 'web',
+        };
+        if (csrfToken) headers['X-CSRFToken'] = csrfToken;
+        
+        const response = await fetch(`${API_BASE_URL}/token/refresh/`, {
                 method: 'POST',
                 headers,
                 credentials: 'include'
             });
 
             const raw = await response.text();
-            let data = null;
-            try { data = raw ? JSON.parse(raw) : null; } catch (e) { data = raw; }
-
+            const data = safeParseJson(raw) ?? raw;
+            
             if (!response.ok) {
                 const error = new Error(data?.detail || data?.message || data?.error || 'Token refresh failed.');
                 error.status = response.status;
@@ -657,9 +761,8 @@ const requestAccessTokenRefresh = async () => {
             });
 
             return true;
-        } finally {
+        }).finally(() => {
             refreshPromise = null;
-        }
     });
 
     return refreshPromise;
@@ -713,9 +816,16 @@ const makeApiRequest = async (url, options = {}) => {
         }
     }
 
+    let networkFailed = false;
     try {
         const config = { ...options, headers, credentials: 'include' };
-        const response = await fetch(url, config);
+        let response;
+    try {
+        response = await fetch(url, config);
+    } catch (fetchErr) {
+        networkFailed = true;
+        throw fetchErr;
+    }
         const raw = await response.text();
         let data = null;
         try { data = raw ? JSON.parse(raw) : null; } catch (e) { data = raw; }
@@ -738,7 +848,9 @@ const makeApiRequest = async (url, options = {}) => {
                     return makeApiRequest(url, { ...options, _retry: true });
                 } catch (refreshError) {
                     processFailedQueue(refreshError, null);
+                    if (!refreshError?.isLockTimeout) {
                     redirectToLoginIfNeeded();
+                }
                     throw refreshError;
                 } finally {
                     isRefreshingToken = false;
@@ -768,18 +880,20 @@ const makeApiRequest = async (url, options = {}) => {
             options.description &&
             !options._isRetry &&
             !options.skipAuth &&
-            error instanceof TypeError
+            networkFailed && error instanceof TypeError
         ) {
-            OfflineManager.addToQueue(url, {
+            const queued = OfflineManager.addToQueue(url, {
                 method,
                 headers,
                 body: options.body,
                 description: options.description
             });
-            return {
-                status: 'queued',
-                message: 'Saved offline. Will sync automatically when reconnected.'
-            };
+            if (queued) {
+                return {
+                    status: 'queued',
+                    message: 'Saved offline. Will sync automatically when reconnected.'
+                };
+            }
         }
         console.error(`API Error (${url}):`, error);
         throw error;
@@ -892,6 +1006,21 @@ const downloadFile = async (url, filename, options = {}) => {
                 throw new Error('Export file URL was not returned by server.');
             }
 
+            // Cross-origin signed URLs (e.g. GCS V4 signed URLs) download directly
+            // without sending cookies/CORS credentials.
+            const isCrossOrigin = /^https?:\/\//i.test(fileUrl) &&
+                new URL(fileUrl, window.location.origin).origin !== window.location.origin;
+            if (isCrossOrigin) {
+                const a = document.createElement('a');
+                a.href = fileUrl;
+                a.rel = 'noopener noreferrer';
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                return;
+            }
+
             const fileResponse = await fetch(fileUrl, { credentials: 'include' });
             if (!fileResponse.ok) {
                 throw new Error(`Download failed: ${fileResponse.status}`);
@@ -907,7 +1036,7 @@ const downloadFile = async (url, filename, options = {}) => {
         a.download = filename;
         document.body.appendChild(a);
         a.click();
-        window.URL.revokeObjectURL(downloadUrl);
+        setTimeout(() => window.URL.revokeObjectURL(downloadUrl), 1000);
         document.body.removeChild(a);
     } catch (error) {
         throw error;

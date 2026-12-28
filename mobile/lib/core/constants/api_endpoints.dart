@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
 typedef HostReachabilityProbe = Future<bool> Function(
   String host,
   int port,
@@ -21,31 +23,89 @@ class ApiEndpoints {
     return trimmed;
   }
 
+  /// True when [raw] parses as a valid HTTPS origin URL.
+  static bool isHttpsUrl(String raw) {
+    final normalized = normalizeBaseUrl(raw);
+    if (normalized.isEmpty) return false;
+    final uri = Uri.tryParse(normalized);
+    return uri != null &&
+        uri.scheme.toLowerCase() == 'https' &&
+        uri.host.isNotEmpty;
+  }
+
   /// True when a build-time `--dart-define=API_BASE_URL=...` override is active.
   static bool get hasEnvOverride => _envBaseUrl.trim().isNotEmpty;
 
+  /// Resolves and validates the initial base URL for the current build mode.
+  /// Release builds strictly require `--dart-define=API_BASE_URL=https://...`.
+  static String resolveInitialBaseUrl({
+    required bool isReleaseMode,
+    required String envBaseUrl,
+    bool? isAndroidOverride,
+  }) {
+    final normalizedEnv = normalizeBaseUrl(envBaseUrl);
+    if (isReleaseMode) {
+      if (!isHttpsUrl(normalizedEnv)) {
+        throw StateError(
+          'Release builds require --dart-define=API_BASE_URL=https://<host> '
+          'with a valid HTTPS URL.',
+        );
+      }
+      return normalizedEnv;
+    }
+
+    if (normalizedEnv.isNotEmpty) {
+      return normalizedEnv;
+    }
+    final isAndroid = isAndroidOverride ?? Platform.isAndroid;
+    return isAndroid ? emulatorAndroidBaseUrl : loopbackBaseUrl;
+  }
+
   // Smart default host:
+  // - Release builds require --dart-define=API_BASE_URL=https://...
   // - Android Emulator uses 10.0.2.2 to reach the host PC's localhost
   // - Physical phone (with adb reverse) or desktop/iOS uses 127.0.0.1
   static String get defaultBaseUrl {
-    if (hasEnvOverride) {
-      return normalizeBaseUrl(_envBaseUrl);
-    }
-    if (Platform.isAndroid) {
-      return emulatorAndroidBaseUrl;
-    }
-    return loopbackBaseUrl;
+    return resolveInitialBaseUrl(
+      isReleaseMode: kReleaseMode,
+      envBaseUrl: _envBaseUrl,
+    );
   }
 
-  // Can be changed dynamically at runtime (e.g. for USB adb reverse or clinic Wi-Fi).
-  static String baseUrl = defaultBaseUrl;
+  // Can be changed dynamically at runtime in debug/profile builds (e.g. USB adb reverse or clinic Wi-Fi).
+  static String baseUrl = kReleaseMode && !isHttpsUrl(_envBaseUrl)
+      ? ''
+      : defaultBaseUrl;
+
+  /// Ensures [baseUrl] is valid for the current build mode (fails fast in release
+  /// builds when `--dart-define=API_BASE_URL=https://...` was omitted or insecure).
+  static String ensureConfiguredForBuild({
+    bool isReleaseMode = kReleaseMode,
+    String? envBaseUrlOverride,
+    bool? isAndroidOverride,
+  }) {
+    final resolved = resolveInitialBaseUrl(
+      isReleaseMode: isReleaseMode,
+      envBaseUrl: envBaseUrlOverride ?? _envBaseUrl,
+      isAndroidOverride: isAndroidOverride,
+    );
+    baseUrl = resolved;
+    return resolved;
+  }
 
   /// Updates [baseUrl] after normalizing whitespace and trailing slashes.
-  static void setBaseUrl(String url) {
+  /// Release builds reject non-HTTPS URLs.
+  static void setBaseUrl(String url, {bool isReleaseMode = kReleaseMode}) {
     final normalized = normalizeBaseUrl(url);
-    if (normalized.isNotEmpty) {
-      baseUrl = normalized;
+    if (normalized.isEmpty) return;
+    if (isReleaseMode && !isHttpsUrl(normalized)) {
+      throw ArgumentError.value(
+        url,
+        'url',
+        'Release builds only allow HTTPS API base URLs.',
+      );
     }
+    baseUrl = normalized;
   }
 
   static Future<bool> _defaultTcpProbe(
@@ -71,6 +131,12 @@ class ApiEndpoints {
     Duration timeout = const Duration(milliseconds: 600),
     HostReachabilityProbe? probe,
   }) async {
+    if (kReleaseMode) {
+      return ensureConfiguredForBuild(
+        isReleaseMode: true,
+        isAndroidOverride: isAndroidOverride,
+      );
+    }
     if (hasEnvOverride) {
       return baseUrl;
     }

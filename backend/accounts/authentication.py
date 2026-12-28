@@ -32,7 +32,16 @@ class CookieJWTAuthentication(JWTAuthentication):
     def _validate_token_version(self, user, validated_token) -> None:
         token_tv = validated_token.get("tv")
         current_tv = get_user_token_version(user)
-        if token_tv is None or int(token_tv) != current_tv:
+        try:
+            if token_tv is None or isinstance(token_tv, bool):
+                raise ValueError("Invalid token_version claim")
+            parsed_tv = int(token_tv)
+        except (TypeError, ValueError):
+            raise exceptions.AuthenticationFailed(
+                "Session token is invalid. Please sign in again.",
+                code="token_revoked",
+            )
+        if parsed_tv != current_tv:
             raise exceptions.AuthenticationFailed(
                 "Session has been revoked. Please sign in again.",
                 code="token_revoked",

@@ -6,6 +6,7 @@ from django.contrib.sessions.models import Session
 from django.core import mail
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import IntegrityError, transaction
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.decorators import api_view
@@ -647,6 +648,192 @@ class AuthenticationSecurityTests(APITestCase):
 
         force_root_resp = admin_client.post(reverse("admin-force-logout", args=[root.id]))
         self.assertEqual(force_root_resp.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_blocked_user_cannot_self_reactivate_via_signup_otp(self):
+        """Admin-blocked users (is_active=False, email_verified=True) cannot re-enable via signup OTP."""
+        from backend.accounts.otp import generate_otp, verify_otp
+
+        blocked = User.objects.create_user(
+            username="blockeddoc",
+            email="blocked@clinic.org",
+            password=self.password,
+            is_active=False,
+        )
+        Profile.objects.create(user=blocked, email_verified=True)
+
+        mail.outbox.clear()
+        resend_resp = self.client.post(
+            reverse("api-resend-otp"),
+            {"email": blocked.email},
+            format="json",
+        )
+        self.assertEqual(resend_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertFalse(
+            EmailOTP.objects.filter(user=blocked, purpose=EmailOTP.PURPOSE_SIGNUP).exists()
+        )
+
+        # Even if an OTP exists, signup verification must refuse to reactivate blocked users.
+        stale_otp = generate_otp(blocked)
+        verify_resp = self.client.post(
+            reverse("api-verify-otp"),
+            {"email": blocked.email, "otp": stale_otp.code},
+            format="json",
+        )
+        self.assertEqual(verify_resp.status_code, status.HTTP_400_BAD_REQUEST)
+        ok, _ = verify_otp(blocked, stale_otp.code, purpose=EmailOTP.PURPOSE_SIGNUP)
+        self.assertFalse(ok)
+        blocked.refresh_from_db()
+        self.assertFalse(blocked.is_active)
+
+    # -------------------------------------------------------------------------
+    # 6. Case-Insensitive DB Uniqueness, Input Validation & Logout Revocation
+    # -------------------------------------------------------------------------
+    def test_db_functional_lower_unique_indexes_block_case_variant_duplicates(self):
+        """auth_user enforces Lower(username) and Lower(email) uniqueness while allowing blank emails."""
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                User.objects.create_user(
+                    username="TESTDOCTOR",
+                    email="distinct_user@clinic.org",
+                    password=self.password,
+                )
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                User.objects.create_user(
+                    username="distinct_doc",
+                    email="DOCTOR@CLINIC.ORG",
+                    password=self.password,
+                )
+
+        # Partial index allows multiple system/test users with empty email strings.
+        u1 = User.objects.create_user(username="blank_email_one", email="", password=self.password)
+        u2 = User.objects.create_user(username="blank_email_two", email="", password=self.password)
+        self.assertNotEqual(u1.id, u2.id)
+
+    def test_profile_update_validates_username_length_and_characters(self):
+        """Profile update rejects >150-char, non-string, or '@' usernames with 400 (never 500)."""
+        self.client.force_authenticate(user=self.user)
+        url = reverse("user-profile")
+
+        too_long = self.client.put(url, {"username": "a" * 151}, format="json")
+        self.assertEqual(too_long.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("150", too_long.data["error"])
+
+        non_str = self.client.put(url, {"username": ["not", "a", "string"]}, format="json")
+        self.assertEqual(non_str.status_code, status.HTTP_400_BAD_REQUEST)
+
+        with_at = self.client.put(url, {"username": "doc@clinic"}, format="json")
+        self.assertEqual(with_at.status_code, status.HTTP_400_BAD_REQUEST)
+
+        exact_150 = self.client.put(url, {"username": "a" * 150}, format="json")
+        self.assertEqual(exact_150.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.assertEqual(len(self.user.username), 150)
+
+    def test_login_and_password_reset_reject_non_string_passwords(self):
+        """Non-string password/username payloads return 400 and never burn pending OTPs."""
+        from backend.accounts.otp import generate_password_reset_otp
+
+        bad_login_pwd = self.client.post(
+            reverse("api-login"),
+            {"username": self.user.username, "password": 12345678},
+            format="json",
+        )
+        self.assertEqual(bad_login_pwd.status_code, status.HTTP_400_BAD_REQUEST)
+
+        bad_login_user = self.client.post(
+            reverse("api-login"),
+            {"username": ["testdoctor"], "password": self.password},
+            format="json",
+        )
+        self.assertEqual(bad_login_user.status_code, status.HTTP_400_BAD_REQUEST)
+
+        otp_obj = generate_password_reset_otp(self.user)
+        bad_reset = self.client.post(
+            reverse("api-password-reset-verify"),
+            {
+                "email": self.user.email,
+                "otp": otp_obj.code,
+                "new_password": 12345678,
+                "confirm_password": 12345678,
+            },
+            format="json",
+        )
+        self.assertEqual(bad_reset.status_code, status.HTTP_400_BAD_REQUEST)
+        otp_obj.refresh_from_db()
+        self.assertFalse(otp_obj.is_used)
+
+    def test_logout_immediately_revokes_active_access_tokens(self):
+        """POST /api/logout/ immediately invalidates active Bearer and cookie access tokens."""
+        # 1. Mobile logout (sends refresh token in body only, matching Flutter AuthRepository)
+        login_resp = self.client.post(
+            reverse("api-login"),
+            {"username": self.user.username, "password": self.password},
+            format="json",
+            HTTP_X_CLIENT_TYPE="mobile",
+        )
+        self.assertEqual(login_resp.status_code, status.HTTP_200_OK)
+        access_1 = login_resp.data["access"]
+        refresh_1 = login_resp.data["refresh"]
+
+        api_client = APIClient()
+        api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {access_1}")
+        self.assertEqual(api_client.get(reverse("user-profile")).status_code, status.HTTP_200_OK)
+
+        logout_resp = self.client.post(reverse("api-logout"), {"refresh": refresh_1}, format="json")
+        self.assertEqual(logout_resp.status_code, status.HTTP_200_OK)
+
+        # Previously valid access token is immediately rejected with 401
+        self.assertEqual(api_client.get(reverse("user-profile")).status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # 2. Bearer-only logout (no refresh token provided) also revokes active access token
+        cache.clear()
+        login_resp_2 = self.client.post(
+            reverse("api-login"),
+            {"username": self.user.username, "password": self.password},
+            format="json",
+            HTTP_X_CLIENT_TYPE="mobile",
+        )
+        access_2 = login_resp_2.data["access"]
+        bearer_client = APIClient()
+        bearer_client.credentials(HTTP_AUTHORIZATION=f"Bearer {access_2}")
+        self.assertEqual(bearer_client.get(reverse("user-profile")).status_code, status.HTTP_200_OK)
+
+        # Replaying already-revoked refresh_1 must NOT revoke the fresh session (access_2)
+        self.client.post(reverse("api-logout"), {"refresh": refresh_1}, format="json")
+        self.assertEqual(bearer_client.get(reverse("user-profile")).status_code, status.HTTP_200_OK)
+
+        # Logging out with Bearer access_2 immediately revokes access_2
+        logout_resp_2 = bearer_client.post(reverse("api-logout"), {}, format="json")
+        self.assertEqual(logout_resp_2.status_code, status.HTTP_200_OK)
+        self.assertEqual(bearer_client.get(reverse("user-profile")).status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # 3. Web cookie logout revokes replayed access_token cookie immediately
+        cache.clear()
+        web_client = APIClient(enforce_csrf_checks=True)
+        web_login = web_client.post(
+            reverse("api-login"),
+            {"username": self.user.username, "password": self.password},
+            format="json",
+            HTTP_X_CLIENT_TYPE="web",
+        )
+        stolen_access_cookie = web_login.cookies["access_token"].value
+        csrf_token = web_login.cookies["csrftoken"].value
+
+        web_logout = web_client.post(
+            reverse("api-logout"),
+            {},
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+        )
+        self.assertEqual(web_logout.status_code, status.HTTP_200_OK)
+
+        replay_client = APIClient()
+        replay_client.cookies["access_token"] = stolen_access_cookie
+        self.assertEqual(replay_client.get(reverse("user-profile")).status_code, status.HTTP_401_UNAUTHORIZED)
+
 
 
 

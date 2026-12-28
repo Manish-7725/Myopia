@@ -463,6 +463,9 @@ document.addEventListener('DOMContentLoaded', function () {
             }
     };
     window.renderForms = renderForms;
+    window.fetchForms = (page = 1) => fetchData('forms', page);
+    window.fetchFollowups = (page = 1) => fetchData('followups', page);
+    window.fetchStudents = (page = 1) => fetchData('students', page);
 
 
     const applyUserProfileUI = (user) => {

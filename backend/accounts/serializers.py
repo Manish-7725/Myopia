@@ -5,14 +5,15 @@ from django.db import transaction
 from rest_framework import serializers
 
 
-from backend.accounts.models import Profile
+from backend.accounts.models import Profile, USERNAME_MAX_LENGTH
+from backend.accounts.services import validate_username_value
 
 User = get_user_model()
 
 
 class SignupSerializer(serializers.ModelSerializer):
     # Override username without default UniqueValidator so we can handle unverified re-signups
-    username = serializers.CharField(max_length=150)
+    username = serializers.CharField(max_length=USERNAME_MAX_LENGTH)
     email = serializers.EmailField(required=True)
     password = serializers.CharField(write_only=True, min_length=8)
     confirm_password = serializers.CharField(write_only=True)
@@ -32,7 +33,11 @@ class SignupSerializer(serializers.ModelSerializer):
         if attrs.get("password") != attrs.get("confirm_password"):
             raise serializers.ValidationError({"password": "Passwords must match."})
 
-        username = attrs.get("username", "").strip()
+        try:
+            username = validate_username_value(attrs.get("username", ""))
+        except ValueError as exc:
+            raise serializers.ValidationError({"username": str(exc)})
+
         email = attrs.get("email", "").strip()
 
         # Reject any existing user (active or unverified) to prevent unauthenticated account overwrite.

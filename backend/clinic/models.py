@@ -47,7 +47,9 @@ class Student(models.Model):
             models.Index(fields=['gender'], name='student_gender_idx'),
             models.Index(fields=['status'], name='student_status_idx'),
             models.Index(fields=['created_at'], name='student_created_idx'),
-            models.Index(fields=['face_encoding'], name='student_face_encoding_idx'),
+            models.Index(fields=['student_id'], condition=models.Q(face_encoding__isnull=False), 
+            name='student_has_face_idx',
+            ),
         ]
 
     def __str__(self):

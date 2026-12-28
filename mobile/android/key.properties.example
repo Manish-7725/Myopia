@@ -1,0 +1,16 @@
+# Android Release Keystore Configuration (TEMPLATE — DO NOT COMMIT REAL SECRETS)
+#
+# 1. Generate a release upload keystore (keep the .jks file outside git or in a secret manager):
+#    keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias myopia-upload
+#
+# 2. Copy this file to mobile/android/key.properties (already gitignored) and fill in your values,
+#    OR export ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD in CI.
+#
+# 3. Build a signed production release pointing to your HTTPS backend:
+#    flutter build appbundle --release --dart-define=API_BASE_URL=https://api.your-domain.com
+#    flutter build apk --release --dart-define=API_BASE_URL=https://api.your-domain.com
+
+storePassword=REPLACE_WITH_KEYSTORE_PASSWORD
+keyPassword=REPLACE_WITH_KEY_PASSWORD
+keyAlias=myopia-upload
+storeFile=../upload-keystore.jks

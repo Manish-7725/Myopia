@@ -1660,7 +1660,8 @@ document.addEventListener('DOMContentLoaded', function () {
             return;
         }
 
-        if (!await confirmAction(`Are you sure you want to apply this action to  ${entityName}s?`, 'Confirm Action')) {
+        if (!await confirmAction(`Are you sure you want to apply this action to 
+            ${ids.length} ${entityName}(s)?`, 'Confirm Action')) {
             return;
         }
 
@@ -2313,9 +2314,11 @@ document.addEventListener('DOMContentLoaded', function () {
     window.handleCreateQuestion = handleCreateQuestion;
     window.showSection = showSection;
     window.fetchForms = (page) => fetchData('forms', page);
+    window.fetchFollowups = (page = 1) => fetchData('followups', page);
+    window.fetchStudents = (page = 1) => fetchData('students', page);
 
     // --- INITIALIZATION ---
-    init();
+
 
     const populateFilterUsers = async () => {
         try {
@@ -2371,6 +2374,11 @@ document.addEventListener('DOMContentLoaded', function () {
                 state.students.q = patientSearchInput.value.trim();
                 fetchData('students', 1);
             }, 300));
+        }
+
+        const followupSearchInput = document.getElementById('followupSearchInput');
+        if (followupSearchInput) {
+            followupSearchInput.addEventListener('input', debounce(applyFollowupFilters, 300));
         }
 
         // Import File Reset Listener
@@ -2445,6 +2453,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const queryResultCount = document.getElementById('queryResultCount');
     const btnExportQuery = document.getElementById('btnExportQuery');
     let currentQueryStudentIds = [];
+    let currentQueryTruncated = false;
 
     if (btnRunQuery) {
         btnRunQuery.addEventListener('click', async () => {
@@ -2462,6 +2471,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 const data = await makeApiRequest(`${API_BASE_URL}/admin/query-builder/?${params.toString()}`);
 
                 const results = data.results || data;
+                currentQueryTruncated = Boolean(data.next);
 
                 queryResultCount.textContent = data.next
                     ? `${results.length} of ${data.count}`
@@ -2499,6 +2509,13 @@ document.addEventListener('DOMContentLoaded', function () {
         btnExportQuery.addEventListener('click', async () => {
             const uniqueStudentIds = [...new Set(currentQueryStudentIds.filter(Boolean))];
             if (uniqueStudentIds.length === 0) return;
+            if (currentQueryTruncated) {
+                const proceed = await confirmAction(
+                    `Query matched more than 1,000 visits. Only ${uniqueStudentIds.length} unique student(s) from the first 1,000 rows will be exported. Continue?`,
+                    'Partial Query Export'
+                )
+                if (!proceed) return;
+            }
 
             try {
                 btnExportQuery.disabled = true;
@@ -2520,6 +2537,17 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
+    if (queryBuilderForm) {
+        queryBuilderForm.addEventListener('reset', () => {
+            currentQueryStudentIds = []; currentQueryTruncated = false;
+            if (queryResultCount) queryResultCount.textContent = '0';
+            if (queryResultsBody) {
+                queryResultsBody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-5">Run a query to view results.</td></tr>';
+            }
+            if (btnExportQuery) btnExportQuery.disabled = true;
+        });
+    }
+    init();
 });
 
 

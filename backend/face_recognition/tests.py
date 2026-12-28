@@ -351,6 +351,130 @@ class BiometricStressTests(APITestCase):
         student.delete()
         self.assertIsNone(cache.get('face_encodings_dict'))
 
+    def test_extract_face_feature_runs_under_model_lock(self):
+        """ONNX alignCrop/feature hold _model_lock, while vectorized _find_best_match runs lock-free."""
+        observed_locks = []
+
+        class _LockAssertingRecognizer:
+            def alignCrop(self, img, face):
+                observed_locks.append(('alignCrop', FaceRecognitionService._model_lock.locked()))
+                return np.zeros((112, 112, 3), dtype=np.uint8)
+
+            def feature(self, aligned):
+                observed_locks.append(('feature', FaceRecognitionService._model_lock.locked()))
+                return np.array([[0.25, 0.75, 0.0, 0.0]], dtype=np.float32)
+
+            def match(self, vec_a, vec_b, metric):
+                raise AssertionError("_find_best_match must use vectorized NumPy outside _recognizer/_model_lock")
+
+        fake_face = np.array([[50, 50, 100, 100, 80, 80, 120, 80, 100, 100, 85, 120, 115, 120, 0.99]], dtype=np.float32)
+        dummy_img = np.zeros((200, 200, 3), dtype=np.uint8)
+
+        with (
+            patch.object(FaceRecognitionService, '_decode_base64_image', return_value=dummy_img),
+            patch.object(FaceRecognitionService, '_detect_faces', return_value=(1, fake_face)),
+            patch.object(FaceRecognitionService, 'validate_face_quality'),
+            patch.object(FaceRecognitionService, 'check_liveness', return_value=(True, 'ok')),
+            patch.object(FaceRecognitionService, '_recognizer', _LockAssertingRecognizer()),
+        ):
+            vec = FaceRecognitionService.get_face_encoding('dummy', is_base64=True)
+            self.assertEqual(len(vec), 4)
+
+            # Prove _find_best_match and match_multiple_faces execute without acquiring _model_lock
+            with FaceRecognitionService._model_lock:
+                best_id, best_score = FaceRecognitionService._find_best_match(
+                    np.array([vec], dtype=np.float32),
+                    {'STU-LOCK-1': [0.25, 0.75, 0.0, 0.0]},
+                    tolerance=0.363,
+                )
+                multi_res = FaceRecognitionService.match_multiple_faces(
+                    [vec],
+                    {'STU-LOCK-1': [0.25, 0.75, 0.0, 0.0]},
+                    tolerance=0.363,
+                )
+
+            self.assertEqual(best_id, 'STU-LOCK-1')
+            self.assertAlmostEqual(best_score, 1.0, places=5)
+            self.assertEqual(multi_res[0]['person_id'], 'STU-LOCK-1')
+            self.assertAlmostEqual(multi_res[0]['confidence'], 1.0, places=4)
+
+        self.assertEqual(
+            observed_locks,
+            [('alignCrop', True), ('feature', True)],
+        )
+
+    def test_decode_base64_image_applies_exif_transpose(self):
+        """Mobile portrait JPEGs with EXIF orientation=6 are rotated upright on decode."""
+        import base64
+        import io
+        from PIL import Image
+
+        # Raw stored pixels are landscape (240w x 120h): left half red, right half blue.
+        # EXIF orientation 6 (Rotate 90 CW) should rotate it to portrait (120w x 240h)
+        # with the red region at the top and the blue region at the bottom.
+        raw_img = Image.new("RGB", (240, 120), color=(255, 0, 0))
+        blue_half = Image.new("RGB", (120, 120), color=(0, 0, 255))
+        raw_img.paste(blue_half, (120, 0))
+
+        exif = raw_img.getexif()
+        exif[274] = 6  # Orientation = Rotate 90 CW
+
+        buf = io.BytesIO()
+        raw_img.save(buf, format="JPEG", exif=exif.tobytes(), quality=95)
+        data_uri = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+        decoded_bgr = FaceRecognitionService._decode_base64_image(data_uri)
+        self.assertEqual(decoded_bgr.shape[:2], (240, 120))  # (height, width) -> upright portrait
+
+        # OpenCV BGR: top should be predominantly Red (R>200, B<50); bottom predominantly Blue (B>200, R<50)
+        top_pixel = decoded_bgr[20, 60]
+        bottom_pixel = decoded_bgr[220, 60]
+        self.assertGreater(int(top_pixel[2]), 200)
+        self.assertLess(int(top_pixel[0]), 50)
+        self.assertGreater(int(bottom_pixel[0]), 200)
+        self.assertLess(int(bottom_pixel[2]), 50)
+
+    def test_vectorized_matching_handles_nonfinite_zero_and_128d_vectors(self):
+        """Vectorized cosine matching skips zero/NaN/Inf vectors and ranks 128-d matches accurately."""
+        rng = np.random.default_rng(42)
+        target = rng.normal(size=128).astype(np.float32)
+        near_match = (target + rng.normal(scale=0.05, size=128).astype(np.float32)).tolist()
+        far_match = (-target).tolist()
+
+        known = {
+            'STU-ZERO': [0.0] * 128,
+            'STU-NAN': [float('nan')] + [0.1] * 127,
+            'STU-INF': [float('inf')] + [0.1] * 127,
+            'STU-FAR': far_match,
+            'STU-NEAR': near_match,
+        }
+
+        best_id, best_score = FaceRecognitionService._find_best_match(
+            np.array([target], dtype=np.float32),
+            known,
+            tolerance=0.363,
+        )
+        self.assertEqual(best_id, 'STU-NEAR')
+        expected = float(
+            np.dot(target, np.asarray(near_match, dtype=np.float32))
+            / (np.linalg.norm(target) * np.linalg.norm(near_match))
+        )
+        self.assertAlmostEqual(best_score, expected, places=5)
+
+    def test_biometric_throttle_rates_support_school_camps(self):
+        """face_register and face_identify throttle rates support school camp throughput."""
+        from django.conf import settings
+
+        rates = settings.REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']
+        reg_count, reg_period = rates['face_register'].split('/')
+        id_count, id_period = rates['face_identify'].split('/')
+        self.assertEqual(reg_period, 'hour')
+        self.assertEqual(id_period, 'hour')
+        self.assertGreaterEqual(int(reg_count), 150)
+        self.assertGreaterEqual(int(id_count), 250)
+        self.assertEqual(rates['otp'], '5/minute')
+
+
 
 class EyeAnalysisAPITests(APITestCase):
     """Unit and API tests for /api/face/analyze-eye/ ephemeral ocular pre-screening."""
@@ -491,4 +615,19 @@ class EyeAnalysisAPITests(APITestCase):
             self.assertTrue(custom_resp.data['custom_model_loaded'])
             self.assertEqual(custom_resp.data['prediction'], 'Moderate Myopia Risk')
             self.assertAlmostEqual(custom_resp.data['confidence'], 0.884, places=3)
+
+
+class WebFaceCaptureRegressionTests(TestCase):
+    """Regression guards for the Web SPA webcam modal lifecycle bindings."""
+
+    def test_face_capture_js_binds_bootstrap_modal_show_event(self):
+        from pathlib import Path
+        from django.conf import settings
+
+        js_path = Path(settings.BASE_DIR).parent / "frontend" / "js" / "face_capture.js"
+        source = js_path.read_text(encoding="utf-8")
+        self.assertIn("addEventListener('show.bs.modal'", source)
+        self.assertIn("addEventListener('hidden.bs.modal'", source)
+        self.assertNotIn("show.bs.model", source)
+
 

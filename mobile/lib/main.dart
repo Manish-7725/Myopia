@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,17 +11,22 @@ import 'package:mobile/features/auth/presentation/session_lock_gate.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  try {
-    final savedUrl = await SecureStorageService().getServerUrl();
-    if (!ApiEndpoints.hasEnvOverride &&
-        savedUrl != null &&
-        savedUrl.trim().isNotEmpty) {
-      ApiEndpoints.setBaseUrl(savedUrl);
-    } else {
+  if (kReleaseMode) {
+    // Release builds must always supply --dart-define=API_BASE_URL=https://...
+    ApiEndpoints.ensureConfiguredForBuild();
+  } else {
+    try {
+      final savedUrl = await SecureStorageService().getServerUrl();
+      if (!ApiEndpoints.hasEnvOverride &&
+          savedUrl != null &&
+          savedUrl.trim().isNotEmpty) {
+        ApiEndpoints.setBaseUrl(savedUrl);
+      } else {
+        await ApiEndpoints.resolveReachableAndroidBaseUrl();
+      }
+    } catch (_) {
       await ApiEndpoints.resolveReachableAndroidBaseUrl();
     }
-  } catch (_) {
-    await ApiEndpoints.resolveReachableAndroidBaseUrl();
   }
   runApp(const ProviderScope(child: MyopiaApp()));
 }

@@ -35,7 +35,7 @@ def get_student_timeline_data(student):
         'clinicalhistory',
         'awarenesssafety',
         'ocularexamination'
-    ).order_by('visit_date')
+    ).order_by('visit_date', 'created_at', 'id')
 
     serializer = ClinicalVisitSerializer(visits, many=True)
     return serializer.data
@@ -71,8 +71,14 @@ def update_student_with_clinical_data(student, payload, user):
 
             baseline = ClinicalVisit.objects.filter(student=student, visit_type='BASELINE').first()
             section_keys = ('ocular', 'lifestyle', 'environment', 'history', 'awareness', 'dynamic_responses')
+            has_non_empty_section_data = any(
+                val is not None and val != ""
+                for k in section_keys
+                if  isinstance(clean_payload.get(k), dict)
+                for val in clean_payload[k].values()
+            )
 
-            if not baseline and any(k in clean_payload for k in section_keys):
+            if not baseline and has_non_empty_section_data:
                 baseline = ClinicalVisit.objects.create(
                     student=student,
                     visit_type='BASELINE',

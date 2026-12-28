@@ -7,8 +7,13 @@ import 'package:mobile/features/auth/data/auth_repository.dart';
 
 class OtpVerificationScreen extends StatefulWidget {
   final String email;
+  final bool initialOtpSent;
 
-  const OtpVerificationScreen({super.key, required this.email});
+  const OtpVerificationScreen({
+    super.key,
+    required this.email,
+    this.initialOtpSent = true,
+  });
 
   @override
   State<OtpVerificationScreen> createState() => _OtpVerificationScreenState();
@@ -19,13 +24,16 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
   final _authRepo = AuthRepository();
 
   bool _isLoading = false;
-  int _resendCountdown = 60;
+  bool _isResending = false;
+  int _resendCountdown = 0;
   Timer? _timer;
 
   @override
   void initState() {
     super.initState();
-    _startResendTimer();
+    if (widget.initialOtpSent) {
+      _startResendTimer();
+    }
   }
 
   void _startResendTimer() {
@@ -112,8 +120,9 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
   }
 
   Future<void> _handleResend() async {
-    if (_resendCountdown > 0) return;
+    if (_resendCountdown > 0 || _isResending) return;
 
+    setState(() => _isResending = true);
     try {
       await _authRepo.resendOtp(email: widget.email);
       if (!mounted) return;
@@ -134,6 +143,8 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
           ),
         );
       }
+    } finally {
+      if (mounted) setState(() => _isResending = false);
     }
   }
 
@@ -217,7 +228,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                   ),
                 )
               : TextButton.icon(
-                  onPressed: _handleResend,
+                  onPressed: _isResending ? null : _handleResend,
                   icon: const Icon(Icons.refresh, size: 16),
                   label: const Text('Resend Code Now'),
                 ),

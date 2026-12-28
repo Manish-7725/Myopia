@@ -9,12 +9,14 @@ import 'package:mobile/features/clinical_entry/presentation/widgets/dynamic_ques
 class FollowupEntryWizard extends StatefulWidget {
   final String studentId;
   final String studentName;
+  final String parentalMyopia;
   final VoidCallback onFinished;
 
   const FollowupEntryWizard({
     super.key,
     required this.studentId,
     required this.studentName,
+    this.parentalMyopia = 'None',
     required this.onFinished,
   });
 
@@ -315,9 +317,7 @@ class _FollowupEntryWizardState extends State<FollowupEntryWizard> {
             ),
             child: WizardNavigationBar(
               currentStep: _currentStep,
-              primaryLabel: _currentStep == 3
-                  ? 'Save Follow-up'
-                  : 'Continue',
+              primaryLabel: _currentStep == 3 ? 'Save Follow-up' : 'Continue',
               isSubmitting: _isSubmitting,
               onContinue: _handleStepContinue,
               onBack: _handleStepCancel,
@@ -329,7 +329,9 @@ class _FollowupEntryWizardState extends State<FollowupEntryWizard> {
   }
 
   Widget _buildStepReview() {
-    final riskLevel = _form.calculateRiskLevel();
+    final riskLevel = _form.calculateRiskLevel(
+      parentalMyopia: widget.parentalMyopia,
+    );
     final riskColor = _getRiskColor(riskLevel);
 
     return Column(

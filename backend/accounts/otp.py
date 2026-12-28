@@ -196,6 +196,10 @@ def verify_otp(
             return False, f'Invalid OTP. {remaining} attempt(s) remaining.'
 
         if consume:
+            profile =getattr (user, 'profile', None)
+            if purpose == EmailOTP.PURPOSE_SIGNUP and profile and profile.email_verified:
+                # Admin-blocked accounts keep email_verified = True and must not self-reactivate.
+                return False, 'Account is disabled. Please contact an administrator.'
             otp.is_used = True
             otp.save(update_fields=['is_used'])
 

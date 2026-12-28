@@ -68,7 +68,8 @@ void main() {
     secureStore
       ..clear()
       ..['myopia_access_token'] = 'mock_jwt_token_for_tests'
-      ..['myopia_refresh_token'] = 'mock_refresh_token';
+      ..['myopia_refresh_token'] = 'mock_refresh_token'
+      ..['myopia_username'] = 'dr_contract';
   });
 
   group('Tier 3: API Contract & Backend Integration Tests', () {

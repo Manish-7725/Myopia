@@ -8,6 +8,7 @@ import 'package:mobile/core/constants/api_endpoints.dart';
 import 'package:mobile/core/network/api_client.dart';
 import 'package:mobile/core/sync/sync_service.dart';
 import 'package:mobile/core/theme/app_theme.dart';
+import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/features/clinical_entry/data/clinical_entry_repository.dart';
 import 'package:mobile/features/dashboard/presentation/screens/overview_screen.dart';
 
@@ -237,5 +238,118 @@ void main() {
         );
       },
     );
+
+    test('4b. SyncService persists queue per item and keeps 403/404 retryable', () async {
+      final syncService = SyncService();
+      await syncService.enqueue(SyncItemType.baseline, {'name': 'Item 1'});
+      await syncService.enqueue(SyncItemType.followup, {'student_id': 'STU-403'});
+      await syncService.enqueue(SyncItemType.followup, {'student_id': 'STU-404'});
+
+      int? queueLenBeforeItem2Finish;
+      client.dio.httpClientAdapter = _MockOfflineAdapter((options) async {
+        if (options.path == ApiEndpoints.submitStudent) {
+          return _jsonResponse({'status': 'created', 'student_id': 'STU-1'}, 201);
+        }
+        final reqId = (options.data as Map?)?['student_id'];
+        if (reqId == 'STU-403') {
+          // Item 1 must already be removed from storage before later items finish.
+          queueLenBeforeItem2Finish = await syncService.getPendingCount();
+          return _jsonResponse({'detail': 'Forbidden'}, 403);
+        }
+        return _jsonResponse({'detail': 'Not found'}, 404);
+      });
+
+      final res = await syncService.syncAll();
+      expect(queueLenBeforeItem2Finish, 2);
+      expect(res['synced'], 1);
+      expect(res['failed'], 2);
+      expect(res['dropped'], 0);
+      expect(await syncService.getPendingCount(), 2);
+      expect(await syncService.getRejectedItems(), isEmpty);
+    });
+
+    test('5. Offline queues are strictly user-scoped without wiping or cross-syncing another clinician', () async {
+      final syncService = SyncService();
+
+      // Clinician A queues a screening offline.
+      secureStore['myopia_username'] = 'dr_alice';
+      await syncService.enqueue(SyncItemType.baseline, {'name': 'Alice Patient'});
+      expect(await syncService.getPendingCount(), 1);
+
+      // Clinician B logs in via AuthRepository on the same shared tablet.
+      client.dio.httpClientAdapter = _MockOfflineAdapter((options) async {
+        if (options.path == ApiEndpoints.login) {
+          return _jsonResponse({
+            'access': 'bob_access',
+            'refresh': 'bob_refresh',
+            'role': 'user',
+            'user': {'id': 2, 'username': 'dr_bob', 'role': 'user'},
+          }, 200);
+        }
+        return _jsonResponse({'status': 'created', 'student_id': 'STU-SYNC'}, 201);
+      });
+
+      final authRepo = AuthRepository(dio: client.dio);
+      await authRepo.login(username: 'dr_bob', password: 'Password123!');
+
+      // Clinician B sees 0 pending items and syncing does NOT upload Alice's PHI.
+      expect(await syncService.getPendingCount(), 0);
+      int uploadCalls = 0;
+      final uploadedNames = <String>[];
+      client.dio.httpClientAdapter = _MockOfflineAdapter((options) async {
+        uploadCalls++;
+        final data = options.data as Map?;
+        if (data?['name'] != null) uploadedNames.add(data!['name'].toString());
+        return _jsonResponse({'status': 'created', 'student_id': 'STU-SYNC'}, 201);
+      });
+      final bobSync = await syncService.syncAll();
+      expect(bobSync['synced'], 0);
+      expect(uploadCalls, 0);
+
+      // Clinician B queues their own screening offline.
+      await syncService.enqueue(SyncItemType.baseline, {'name': 'Bob Patient'});
+      expect(await syncService.getPendingCount(), 1);
+
+      // Clinician A signs back in -> Alice's queued record was NOT wiped and syncs only Alice's item.
+      secureStore['myopia_username'] = 'dr_alice';
+      expect(await syncService.getPendingCount(), 1);
+      final aliceSync = await syncService.syncAll();
+      expect(aliceSync['synced'], 1);
+      expect(uploadedNames, ['Alice Patient']);
+      expect(await syncService.getPendingCount(), 0);
+
+      // Bob's record is still safely waiting in Bob's isolated queue.
+      secureStore['myopia_username'] = 'dr_bob';
+      expect(await syncService.getPendingCount(), 1);
+      final bobQueue = await syncService.getQueue();
+      expect(bobQueue.single.payload['name'], 'Bob Patient');
+    });
+
+    test('6. Unauthenticated state cannot enqueue or cross-sync, and username rename migrates queue', () async {
+      final syncService = SyncService();
+
+      // Logged-out state refuses to enqueue PHI and sees an empty queue.
+      secureStore.remove('myopia_username');
+      expect(await syncService.getQueue(), isEmpty);
+      await expectLater(
+        syncService.enqueue(SyncItemType.baseline, {'name': 'Orphan Child'}),
+        throwsStateError,
+      );
+
+      // Clinician renames username -> queued items migrate cleanly to the new owner key.
+      secureStore['myopia_username'] = 'dr_oldname';
+      await syncService.enqueue(SyncItemType.baseline, {'name': 'Migrated Child'});
+      expect(await syncService.getPendingCount(), 1);
+
+      await syncService.migrateQueueOwner(
+        fromOwner: 'dr_oldname',
+        toOwner: 'dr_newname',
+      );
+      expect(await syncService.getPendingCount(owner: 'dr_oldname'), 0);
+      expect(await syncService.getPendingCount(owner: 'dr_newname'), 1);
+      final migrated = await syncService.getQueue(owner: 'dr_newname');
+      expect(migrated.single.owner, 'dr_newname');
+      expect(migrated.single.payload['name'], 'Migrated Child');
+    });
   });
 }

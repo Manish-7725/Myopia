@@ -211,33 +211,32 @@ class BaselineVisitSerializer(serializers.Serializer):
 
     def create(self, validated_data):
         # Extract visit-specific fields
-        dynamic_responses = validated_data.pop('dynamic_responses', {})
+        dynamic_responses = validated_data.pop('dynamic_responses', None) or {}
         visit_date = validated_data.pop('visit_date', date.today())
         face_image = validated_data.pop('face_image', None)
         user = self.context['request'].user if 'request' in self.context else None
         if user and not user.is_authenticated: user = None
 
         # Extract section data so remaining validated_data belongs to Student
-        sections_data = {key: validated_data.pop(key, {}) for key in ['lifestyle', 'environment', 'history', 'awareness', 'ocular']}
+        sections_data = {key: validated_data.pop(key, {}) for key in ['lifestyle', 'environment', 'history', 'awareness', 'ocular']
+        }
 
-        with transaction.atomic():
-            # Remaining validated_data belongs to Student
-            student = Student.objects.create(**validated_data)
-
-            if face_image:
-                from backend.face_recognition.engine import FaceRecognitionService
-                from backend.face_recognition.exceptions import (
-                    CorruptedImageError,
-                    FaceSpoofDetectedError,
-                    LowQualityFaceError,
-                    MultipleFacesFoundError,
-                    NoFaceFoundError,
+        #Run biometric extraction before opening a DB transaction.
+        face_encoding = None
+        if face_image:
+            from backend.face_recognition.engine import FaceRecognitionService
+            from backend.face_recognition.exceptions import (
+                CorruptedImageError,
+                FaceSpoofDetectedError,
+                LowQualityFaceError,
+                MultipleFacesFoundError,
+                NoFaceFoundError,
                 )
-                try:
-                    encoding = FaceRecognitionService.get_face_encoding(face_image, is_base64=True)
-                    student.face_encoding = encoding
-                    student.save(update_fields=['face_encoding'])
-                except (
+                
+            try:
+                face_encoding = FaceRecognitionService.get_face_encoding(face_image, is_base64=True
+                )
+            except (
                     NoFaceFoundError,
                     MultipleFacesFoundError,
                     LowQualityFaceError,
@@ -246,26 +245,29 @@ class BaselineVisitSerializer(serializers.Serializer):
                     ValueError,
                 ) as e:
                     raise serializers.ValidationError({"face_image": str(e)})
-                except Exception as e:
-                    import logging
-                    logger = logging.getLogger(__name__)
+            
+            except Exception:
                     logger.exception("Error extracting face encoding during student registration.")
                     raise serializers.ValidationError({"face_image": "Failed to process image."})
 
-            visit = ClinicalVisit.objects.create(                student=student,
+        with transaction.atomic():
+            student = Student.objects.create(
+                **validated_data,
+                face_encoding=face_encoding,
+            )
+            visit = ClinicalVisit.objects.create(
+                student=student,
                 created_by=user,
                 visit_date=visit_date,
                 visit_type="BASELINE",
-                dynamic_responses=dynamic_responses
+                dynamic_responses=dynamic_responses,
             )
-            
             _create_visit_sections(visit, sections_data)
-            
+
             from backend.clinic.services import update_next_follow_up_date
             update_next_follow_up_date(visit)
-            
-        return student
 
+        return student
 class FollowupVisitSerializer(serializers.Serializer):
     student_id = serializers.CharField()
     visit_date = serializers.DateField(default=date.today)
@@ -285,8 +287,13 @@ class FollowupVisitSerializer(serializers.Serializer):
     def create(self, validated_data):
         student_id = validated_data.pop('student_id')
         visit_date = validated_data.pop('visit_date', date.today())
-        dynamic_responses = validated_data.pop('dynamic_responses', {})
-        student = Student.objects.get(student_id=student_id)
+        dynamic_responses = validated_data.pop('dynamic_responses', None) or {}
+        
+        try:
+            student = Student.objects.get(student_id=student_id)
+        except Student.DoesNotExist:
+            raise serializers.ValidationError({"student_id": "Student not found."})
+
         user = self.context['request'].user if 'request' in self.context else None
         if user and not user.is_authenticated: user = None
         

@@ -37,6 +37,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const closeBtn = document.getElementById('closeWebcamBtn');
 
     let stream = null;
+    let isModalActive = false;
     let currentMode = 'identify'; // 'identify', 'register', or 'capture_only'
     let autoIdentifyTimeout = null;
     let currentStudentId = null;
@@ -46,7 +47,12 @@ document.addEventListener('DOMContentLoaded', () => {
     // Start Webcam
     const startWebcam = async () => {
         try {
-            stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
+            const requestedStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
+            if (!isModalActive) {
+                requestedStream.getTracks().forEach(track => track.stop());
+                return;
+            }
+            stream = requestedStream;
             video.srcObject = stream;
             video.play();
         } catch (err) {
@@ -61,6 +67,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Stop Webcam
     const stopWebcam = () => {
+        isModalActive = false;
         if (autoIdentifyTimeout) {
             clearTimeout(autoIdentifyTimeout);
             autoIdentifyTimeout = null;
@@ -108,15 +115,21 @@ document.addEventListener('DOMContentLoaded', () => {
                 body: JSON.stringify(payload)
             });
         }
+        const csrfToken = typeof getCookie === 'function' ? getCookie('csrftoken') : null;
+        const headers = { 'Content-Type': 'application/json' };
+        if (csrfToken) headers['X-CSRFToken'] = csrfToken;
+
         const response = await fetch(url, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers,
             credentials: 'include',
             body: JSON.stringify(payload)
         });
         const result = await response.json();
         if (!response.ok) {
-            throw new Error(result.error || result.detail || "Face recognition request failed");
+            const err = new Error(result.error || result.detail || "Face recognition request failed");
+            err.status = response.status;
+            throw err;
         }
         return result;
     };
@@ -124,14 +137,13 @@ document.addEventListener('DOMContentLoaded', () => {
     // Auto-Identify Face (triggered automatically when identify mode is active)
     const autoIdentifyFace = async () => {
         const modalEl = document.getElementById('webcamModal');
-        if (!modalEl || !modalEl.classList.contains('show')) {
-            return; // Stop execution if modal was closed
+        if (!isModalActive || !modalEl) {
+            return;
         }
 
         const imageData = captureFrame();
         if (!imageData) {
-            // Only retry if stream is still active
-            if (stream && stream.active) {
+            if (isModalActive && stream && stream.active) {
                 autoIdentifyTimeout = setTimeout(autoIdentifyFace, 500);
             }
             return;
@@ -141,15 +153,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
         try {
             const result = await callFaceApi('/face/identify/', { image: imageData });
+            if (!isModalActive) return;
 
-            // Success
             stopWebcam();
             const modalInstance = bootstrap.Modal.getInstance(modalEl);
             if (modalInstance) modalInstance.hide();
 
             if (window.showToast) window.showToast(`Match found: ${result.student.name}`, "success");
 
-            // If on user dashboard or admin dashboard, we can load the student details
             if (window.viewStudentDetails) {
                 window.viewStudentDetails(result.student.student_id);
             }
@@ -157,10 +168,15 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (err) {
             console.error(err);
             hideOverlay();
+            if (!isModalActive) return;
+
+            const stopRetrying = err.status === 429 || err.status === 401;
             if (instructions) {
-                instructions.textContent = `${err.message || 'No match yet.'} Hold steady to retry...`;
+                instructions.textContent = stopRetrying
+                    ? (err.message || 'Auto-scan paused. Please wait and reopen scanner.')
+                    : `${err.message || 'No match yet.'} Hold steady to retry...`;
             }
-            if (modalEl && modalEl.classList.contains('show') && stream && stream.active) {
+            if (!stopRetrying && stream && stream.active) {
                 autoIdentifyTimeout = setTimeout(autoIdentifyFace, 2500);
             }
         }
@@ -267,7 +283,7 @@ document.addEventListener('DOMContentLoaded', () => {
         faces.forEach((face, idx) => {
             const confidence = (face.confidence * 100).toFixed(2);
             const matchText = face.match
-                ? `${face.match.name} (${face.match.status})`
+                ? `${escapeHtml(face.match.name)} (${escapeHtml(face.match.status)})`
                 : 'No match';
             const matchConfidence = face.match
                 ? `Match Confidence: ${(face.match.confidence * 100).toFixed(2)}%`
@@ -331,7 +347,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (captureOnlyBtn) captureOnlyBtn.classList.add('d-none');
                 instructions.textContent = "Looking at camera to identify the student. Please ensure your face is visible and centered...";
             }
-
+            isModalActive = true;
             startWebcam();
 
             // AUTO-IDENTIFY: Trigger identification after camera has stabilized (2 seconds)
@@ -358,5 +374,5 @@ document.addEventListener('DOMContentLoaded', () => {
         btnCaptureDemographicFace.dataset.mode = "capture_only";
         btnCaptureDemographicFace.dataset.targetInput = "face_image_input";
         btnCaptureDemographicFace.dataset.targetStatus = "face_capture_status";
-    }
+    };
 });

@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:mobile/core/constants/api_endpoints.dart';
 import 'package:mobile/core/network/api_client.dart';
+import 'package:mobile/core/storage/secure_storage_service.dart';
 
 enum SyncItemType { baseline, followup }
 
@@ -12,34 +14,50 @@ class SyncItem {
   final SyncItemType type;
   final Map<String, dynamic> payload;
   final DateTime createdAt;
+  final String? owner;
 
   SyncItem({
     required this.id,
     required this.type,
     required this.payload,
     required this.createdAt,
+    this.owner,
   });
 
+  SyncItem copyWithOwner(String newOwner) => SyncItem(
+    id: id,
+    type: type,
+    payload: Map<String, dynamic>.from(payload),
+    createdAt: createdAt,
+    owner: newOwner,
+  );
+
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'type': type.name,
-        'payload': payload,
-        'createdAt': createdAt.toIso8601String(),
-      };
+    'id': id,
+    'type': type.name,
+    'payload': payload,
+    'createdAt': createdAt.toIso8601String(),
+    if (owner != null && owner!.isNotEmpty) 'owner': owner,
+  };
 
   factory SyncItem.fromJson(Map<String, dynamic> json) => SyncItem(
-        id: json['id']?.toString() ?? '',
-        type: json['type'] == 'followup' ? SyncItemType.followup : SyncItemType.baseline,
-        payload: Map<String, dynamic>.from((json['payload'] as Map?) ?? const {}),
-        createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '') ?? DateTime.now(),
-      );
+    id: json['id']?.toString() ?? '',
+    type: json['type'] == 'followup'
+        ? SyncItemType.followup
+        : SyncItemType.baseline,
+    payload: Map<String, dynamic>.from((json['payload'] as Map?) ?? const {}),
+    createdAt:
+        DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
+        DateTime.now(),
+    owner: json['owner']?.toString(),
+  );
 }
 
 class SyncService {
-  static const _storageKey = 'myopia_offline_mutation_queue';
-  static const _rejectedStorageKey = 'myopia_offline_rejected_queue';
+  static const _storageKeyPrefix = 'myopia_offline_mutation_queue_';
+  static const _rejectedStorageKeyPrefix = 'myopia_offline_rejected_queue_';
   static const _defaultStorage = FlutterSecureStorage(
-    aOptions: AndroidOptions(),
+    aOptions: AndroidOptions(resetOnError: false),
     iOptions: IOSOptions(
       accessibility: KeychainAccessibility.first_unlock_this_device,
     ),
@@ -49,10 +67,40 @@ class SyncService {
 
   final FlutterSecureStorage _storage;
   final Dio _dio;
+  final String? ownerOverride;
 
-  SyncService({FlutterSecureStorage? storage, Dio? dio})
-      : _storage = storage ?? _defaultStorage,
-        _dio = dio ?? ApiClient().dio;
+  SyncService({
+    FlutterSecureStorage? storage,
+    Dio? dio,
+    this.ownerOverride,
+  }) : _storage = storage ?? _defaultStorage,
+       _dio = dio ?? ApiClient().dio;
+
+  static String normalizeOwner(String raw) {
+    return raw.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9._-]'), '_');
+  }
+
+  static String queueKeyForOwner(String owner) =>
+      '$_storageKeyPrefix${normalizeOwner(owner)}';
+
+  static String rejectedKeyForOwner(String owner) =>
+      '$_rejectedStorageKeyPrefix${normalizeOwner(owner)}';
+
+  Future<String?> _resolveOwner({String? explicitOwner}) async {
+    final candidate = explicitOwner ?? ownerOverride;
+    if (candidate != null && candidate.trim().isNotEmpty) {
+      final normalized = normalizeOwner(candidate);
+      return normalized.isEmpty ? null : normalized;
+    }
+    final activeUsername = await SecureStorageService(
+      storage: _storage,
+    ).getUsername();
+    if (activeUsername == null || activeUsername.trim().isEmpty) {
+      return null;
+    }
+    final normalized = normalizeOwner(activeUsername);
+    return normalized.isEmpty ? null : normalized;
+  }
 
   Future<T> _synchronized<T>(Future<T> Function() action) async {
     while (_activeLock != null) {
@@ -70,23 +118,28 @@ class SyncService {
     }
   }
 
-  // 1. Get all pending items
-  Future<List<SyncItem>> getQueue() async {
-    final raw = await _storage.read(key: _storageKey);
+  Future<List<SyncItem>> _readQueueForOwner(String owner) async {
+    final raw = await _storage.read(key: queueKeyForOwner(owner));
     if (raw == null || raw.isEmpty) return [];
     try {
       final list = jsonDecode(raw) as List;
       return list
           .whereType<Map>()
           .map((e) => SyncItem.fromJson(Map<String, dynamic>.from(e)))
+          .where(
+            (item) =>
+                item.owner == null ||
+                item.owner!.isEmpty ||
+                normalizeOwner(item.owner!) == owner,
+          )
           .toList();
     } catch (_) {
       return [];
     }
   }
 
-  Future<List<Map<String, dynamic>>> getRejectedItems() async {
-    final raw = await _storage.read(key: _rejectedStorageKey);
+  Future<List<Map<String, dynamic>>> _readRejectedForOwner(String owner) async {
+    final raw = await _storage.read(key: rejectedKeyForOwner(owner));
     if (raw == null || raw.isEmpty) return [];
     try {
       final list = jsonDecode(raw) as List;
@@ -99,43 +152,102 @@ class SyncService {
     }
   }
 
-  // 2. Count pending items
-  Future<int> getPendingCount() async {
-    final queue = await getQueue();
+  Future<void> _writeQueueForOwner(String owner, List<SyncItem> items) async {
+    final key = queueKeyForOwner(owner);
+    if (items.isEmpty) {
+      await _storage.delete(key: key);
+    } else {
+      await _storage.write(
+        key: key,
+        value: jsonEncode(items.map((e) => e.toJson()).toList()),
+      );
+    }
+  }
+
+  Future<void> _writeRejectedForOwner(
+    String owner,
+    List<Map<String, dynamic>> items,
+  ) async {
+    final key = rejectedKeyForOwner(owner);
+    if (items.isEmpty) {
+      await _storage.delete(key: key);
+    } else {
+      await _storage.write(key: key, value: jsonEncode(items));
+    }
+  }
+
+  // 1. Get all pending items for the active (or specified) clinician
+  Future<List<SyncItem>> getQueue({String? owner}) async {
+    final activeOwner = await _resolveOwner(explicitOwner: owner);
+    if (activeOwner == null) return [];
+    return _readQueueForOwner(activeOwner);
+  }
+
+  Future<List<Map<String, dynamic>>> getRejectedItems({String? owner}) async {
+    final activeOwner = await _resolveOwner(explicitOwner: owner);
+    if (activeOwner == null) return [];
+    return _readRejectedForOwner(activeOwner);
+  }
+
+  // 2. Count pending items for the active (or specified) clinician
+  Future<int> getPendingCount({String? owner}) async {
+    final queue = await getQueue(owner: owner);
     return queue.length;
   }
 
-  // 3. Enqueue a new mutation
-  Future<void> enqueue(SyncItemType type, Map<String, dynamic> payload) {
+  // 3. Enqueue a new mutation scoped to the active clinician
+  Future<void> enqueue(
+    SyncItemType type,
+    Map<String, dynamic> payload, {
+    String? owner,
+  }) {
     return _synchronized(() async {
-      final queue = await getQueue();
+      final activeOwner = await _resolveOwner(explicitOwner: owner);
+      if (activeOwner == null) {
+        throw StateError(
+          'Cannot queue offline submission without an authenticated clinician.',
+        );
+      }
+      final queue = await _readQueueForOwner(activeOwner);
       final item = SyncItem(
         id: '${DateTime.now().microsecondsSinceEpoch}_${_sequence++}',
         type: type,
         payload: Map<String, dynamic>.from(payload),
         createdAt: DateTime.now(),
+        owner: activeOwner,
       );
       queue.add(item);
-      await _storage.write(
-        key: _storageKey,
-        value: jsonEncode(queue.map((e) => e.toJson()).toList()),
-      );
+      await _writeQueueForOwner(activeOwner, queue);
     });
   }
 
-  // 4. Synchronize all queued items with the Django backend
-  Future<Map<String, int>> syncAll() {
+  // 4. Synchronize all queued items belonging to the active clinician
+  Future<Map<String, int>> syncAll({String? owner}) {
     return _synchronized(() async {
-      final queue = await getQueue();
+      final activeOwner = await _resolveOwner(explicitOwner: owner);
+      if (activeOwner == null) return {'synced': 0, 'failed': 0, 'dropped': 0};
+
+      final queue = await _readQueueForOwner(activeOwner);
       if (queue.isEmpty) return {'synced': 0, 'failed': 0, 'dropped': 0};
 
       int synced = 0;
       int failed = 0;
       int dropped = 0;
-      final remaining = <SyncItem>[];
-      final newlyRejected = <Map<String, dynamic>>[];
+      final persisted = List<SyncItem>.from(queue);
 
       for (final item in queue) {
+        // Re-check owner before every upload so a user switch or logout mid-sync
+        // can never cross-submit another clinician's PHI.
+        final currentOwner = await _resolveOwner(explicitOwner: owner);
+        if (currentOwner != activeOwner) {
+          break;
+        }
+        if (item.owner != null &&
+            item.owner!.isNotEmpty &&
+            normalizeOwner(item.owner!) != activeOwner) {
+          continue;
+        }
+
         try {
           final endpoint = item.type == SyncItemType.baseline
               ? ApiEndpoints.submitStudent
@@ -145,65 +257,87 @@ class SyncService {
 
           if (response.statusCode == 200 || response.statusCode == 201) {
             synced++;
+            persisted.removeWhere((e) => e.id == item.id);
+            await _writeQueueForOwner(activeOwner, persisted);
           } else {
             failed++;
-            remaining.add(item);
           }
         } on DioException catch (e) {
           failed++;
           final code = e.response?.statusCode;
-          // Archive permanent 4xx validation/not-found errors (except auth/timeout/rate-limit)
-          // so one rejected form is preserved for audit without blocking the rest of the queue.
-          final isPermanentClientError = code != null &&
-              code >= 400 &&
-              code < 500 &&
-              code != 401 &&
-              code != 408 &&
-              code != 429;
-          if (!isPermanentClientError) {
-            remaining.add(item);
-          } else {
+          // Only archive 400/422 payload validation rejections; keep 401/403/404/408/429 retryable.
+          final isPermanentClientError = code == 400 || code == 422;
+          if (isPermanentClientError) {
             dropped++;
-            newlyRejected.add({
-              ...item.toJson(),
-              'statusCode': code,
-              'error': e.response?.data?.toString() ?? e.message ?? 'Validation error',
-              'rejectedAt': DateTime.now().toIso8601String(),
-            });
+            persisted.removeWhere((e) => e.id == item.id);
+            await _writeQueueForOwner(activeOwner, persisted);
+
+            final existingRejected = await _readRejectedForOwner(activeOwner);
+            final combined = [
+              ...existingRejected,
+              {
+                ...item.toJson(),
+                'owner': activeOwner,
+                'statusCode': code,
+                'error':
+                    e.response?.data?.toString() ??
+                    e.message ??
+                    'Validation error',
+                'rejectedAt': DateTime.now().toIso8601String(),
+              },
+            ];
+            await _writeRejectedForOwner(activeOwner, combined);
           }
         } catch (_) {
           failed++;
-          remaining.add(item);
         }
-      }
-
-      if (remaining.isEmpty) {
-        await _storage.delete(key: _storageKey);
-      } else {
-        await _storage.write(
-          key: _storageKey,
-          value: jsonEncode(remaining.map((e) => e.toJson()).toList()),
-        );
-      }
-
-      if (newlyRejected.isNotEmpty) {
-        final existingRejected = await getRejectedItems();
-        final combined = [...existingRejected, ...newlyRejected];
-        await _storage.write(
-          key: _rejectedStorageKey,
-          value: jsonEncode(combined),
-        );
       }
 
       return {'synced': synced, 'failed': failed, 'dropped': dropped};
     });
   }
 
-  // 5. Clear queue
-  Future<void> clearQueue() async {
+  // 5. Migrate a clinician's queues when they rename their username in profile settings
+  Future<void> migrateQueueOwner({
+    required String fromOwner,
+    required String toOwner,
+  }) async {
     await _synchronized(() async {
-      await _storage.delete(key: _storageKey);
-      await _storage.delete(key: _rejectedStorageKey);
+      final source = normalizeOwner(fromOwner);
+      final target = normalizeOwner(toOwner);
+      if (source.isEmpty || target.isEmpty || source == target) return;
+
+      final sourcePending = await _readQueueForOwner(source);
+      if (sourcePending.isNotEmpty) {
+        final targetPending = await _readQueueForOwner(target);
+        final merged = [
+          ...targetPending,
+          ...sourcePending.map((item) => item.copyWithOwner(target)),
+        ];
+        await _writeQueueForOwner(target, merged);
+        await _storage.delete(key: queueKeyForOwner(source));
+      }
+
+      final sourceRejected = await _readRejectedForOwner(source);
+      if (sourceRejected.isNotEmpty) {
+        final targetRejected = await _readRejectedForOwner(target);
+        final mergedRejected = [
+          ...targetRejected,
+          ...sourceRejected.map((entry) => {...entry, 'owner': target}),
+        ];
+        await _writeRejectedForOwner(target, mergedRejected);
+        await _storage.delete(key: rejectedKeyForOwner(source));
+      }
+    });
+  }
+
+  // 6. Clear only the active (or specified) clinician's queue
+  Future<void> clearQueue({String? owner}) async {
+    await _synchronized(() async {
+      final activeOwner = await _resolveOwner(explicitOwner: owner);
+      if (activeOwner == null) return;
+      await _storage.delete(key: queueKeyForOwner(activeOwner));
+      await _storage.delete(key: rejectedKeyForOwner(activeOwner));
     });
   }
 }

@@ -47,26 +47,28 @@ class _SignupScreenState extends State<SignupScreen> {
 
       if (mounted) {
         setState(() => _isLoading = false);
+        final otpSent = response['otp_sent'] != false;
 
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               response['message'] ?? 'Account created! Please verify your OTP.',
             ),
-            backgroundColor: AppTheme.successColor,
+            backgroundColor: otpSent ? AppTheme.successColor: AppTheme.warningColor,
             behavior: SnackBarBehavior.floating,
           ),
         );
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) =>
-                OtpVerificationScreen(email: _emailController.text.trim()),
+            builder: (_) => OtpVerificationScreen(
+              email: _emailController.text.trim(),
+              initialOtpSent : otpSent,
+              ),
           ),
-        );
-
-        // Next step: Navigate to OTP verification screen with the email!
+        ); // Next step: Navigate to OTP verification screen with the email!
       }
+      
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -166,8 +168,7 @@ class _SignupScreenState extends State<SignupScreen> {
               if (val == null || val.trim().isEmpty) {
                 return 'Enter your email address';
               }
-              if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
-                  .hasMatch(val.trim())) {
+              if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(val.trim())) {
                 return 'Enter a valid email address';
               }
               return null;

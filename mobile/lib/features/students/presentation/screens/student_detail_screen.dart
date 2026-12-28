@@ -114,6 +114,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                         builder: (_) => FollowupEntryWizard(
                           studentId: student.studentId,
                           studentName: student.name,
+                          parentalMyopia: student.parentalMyopia,
                           onFinished: () => navigator.pop(),
                         ),
                       ),

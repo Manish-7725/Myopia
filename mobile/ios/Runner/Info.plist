@@ -6,12 +6,14 @@
 	<string>Camera access is required for student biometric identification and clinical intake face capture.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Face ID is required for quick clinician biometric app unlock.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Photo library access is required to analyze eye images for clinical pre-screening.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Mobile</string>
+	<string>Myopia Study</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

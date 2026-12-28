@@ -137,6 +137,9 @@ def user_recent_activity(request):
     ]
     return paginator.get_paginated_response(data)
 
+COMPLETED_VISIT_STATUSES = ("submitted", "validated", "locked")
+
+
 @api_view(["GET"])
 @permission_classes([IsRegularUser])
 def user_followups(request):
@@ -156,9 +159,9 @@ def user_followups(request):
         if s in ('due', 'scheduled', 'upcoming'):
             visits = visits.filter(visit_date__gte=today)
         elif s == 'overdue':
-            visits = visits.filter(visit_date__lt=today).exclude(status__in=['validated', 'locked'])
+            visits = visits.filter(visit_date__lt=today).exclude(status__in=COMPLETED_VISIT_STATUSES)
         elif s == 'completed':
-            visits = visits.filter(status__in=['submitted', 'validated', 'locked'])
+            visits = visits.filter(status__in=COMPLETED_VISIT_STATUSES)
         else:
             visits = visits.filter(status__iexact=s)
 
@@ -170,11 +173,12 @@ def user_followups(request):
 
     data = []
     for v in page_results:
-        if v.status and v.status.lower() in ('draft', 'pending'):
-            visit_status = "Draft"
-        elif v.visit_date and v.visit_date < today and v.status not in ('validated', 'locked'):
+        status_lower = (v.status or '').lower()
+        if status_lower in ('draft', 'pending'):
+            visit_status = "Overdue" if (v.visit_date and v.visit_date < today) else "Draft"
+        elif v.visit_date and v.visit_date < today and status_lower not in COMPLETED_VISIT_STATUSES:
             visit_status = "Overdue"
-        elif v.visit_date and v.visit_date >= today:
+        elif v.visit_date and v.visit_date >= today and status_lower not in ('validated', 'locked'):
             visit_status = "Due"
         else:
             visit_status = "Completed"
@@ -233,15 +237,41 @@ def _submit_visit(request, serializer_class, success_message, student_id_resolve
 def user_dashboard_overview(request):
     """
     Returns summary statistics for the user dashboard.
+    Overdue counts active/flagged students whose next_follow_up_date is past due
+    or who have an uncompleted past FOLLOW_UP visit (excluding submitted/validated/locked).
     """
     today = localdate()
+
+    overdue_student_ids = set(
+        Student.objects.filter(next_follow_up_date__lt=today)
+        .exclude(status="inactive")
+        .values_list("id", flat=True)
+    )
+    overdue_visit_student_ids = set(
+        ClinicalVisit.objects.filter(visit_type="FOLLOW_UP", visit_date__lt=today)
+        .exclude(status__in=COMPLETED_VISIT_STATUSES)
+        .values_list("student_id", flat=True)
+    )
+    all_overdue_ids = overdue_student_ids | overdue_visit_student_ids
+
+    pending_student_ids = set(
+        Student.objects.filter(next_follow_up_date__gte=today)
+        .exclude(status="inactive")
+        .values_list("id", flat=True)
+    )
+    pending_visit_student_ids = set(
+        ClinicalVisit.objects.filter(visit_type="FOLLOW_UP", visit_date__gte=today)
+        .values_list("student_id", flat=True)
+    )
+    all_pending_ids = (pending_student_ids | pending_visit_student_ids) - all_overdue_ids
+
     return Response({
         "total_visits": ClinicalVisit.objects.count(),
         "total_students": Student.objects.count(),
         "today_entries": ClinicalVisit.objects.filter(created_at__date=today).count(),
         "followup_count": ClinicalVisit.objects.filter(visit_type="FOLLOW_UP").count(),
-        "pending_count": ClinicalVisit.objects.filter(visit_type="FOLLOW_UP", visit_date__gt=today).count(),
-        "overdue_count": ClinicalVisit.objects.filter(visit_type="FOLLOW_UP", visit_date__lt=today).count()
+        "pending_count": len(all_pending_ids),
+        "overdue_count": len(all_overdue_ids),
     })
 
 # =====================================================

@@ -377,7 +377,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
         } catch (e) {
             console.error(e);
-            if (timelineEl) timelineEl.innerHTML = `<div class="alert alert-danger">Error: ${e.message || 'Failed to load details'}</div>`;
+            if (timelineEl) timelineEl.innerHTML = `<div class="alert alert-danger">Error: 
+            ${escapeHtml(e.message || 'Failed to load details')}</div>`;
             if (typeof showToast === 'function') showToast(`Failed to load details: ${e.message}`, 'danger');
         }
     };
@@ -977,7 +978,6 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (typeof showToast === 'function') showToast('Follow-up submitted successfully!', 'success');
             }
 
-            if (typeof window.renderFollowups === 'function') window.renderFollowups();
             if (typeof window.fetchFollowups === 'function') window.fetchFollowups(1);
 
         } catch (error) {

@@ -15,9 +15,11 @@ from rest_framework.negotiation import DefaultContentNegotiation
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from django.conf import settings
-from django.http import FileResponse
+from django.http import FileResponse, HttpResponseRedirect
+import logging
+from backend.accounts.models import Profile
 
 from backend.clinic.models import FormQuestion, Student
 from backend.clinic.models import AwarenessSafety, ClinicalHistory, ClinicalVisit, EnvironmentalFactor, LifestyleBehavior, OcularExamination
@@ -52,6 +54,7 @@ from backend.core.permissions import IsAdmin
 from backend.accounts.services import invalidate_user_sessions, revoke_user_tokens
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
 
 try:
     from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
@@ -134,9 +137,17 @@ def admin_overview(request):
     due_this_week = ClinicalVisit.objects.filter(
         visit_type=FOLLOWUP_VISIT, visit_date__range=[today, today + timedelta(days=7)]
     ).count()
-    missed_followups = ClinicalVisit.objects.filter(
-        visit_type=FOLLOWUP_VISIT, visit_date__lt=today
-    ).count()
+    overdue_student_ids = set(
+        Student.objects.filter(next_follow_up_date__lt=today)
+        .exclude(status="inactive")
+        .values_list("id", flat=True)
+    )
+    overdue_visit_student_ids = set(
+        ClinicalVisit.objects.filter(visit_type=FOLLOWUP_VISIT, visit_date__lt=today)
+        .exclude(status__in=["submitted", "validated", "locked"])
+        .values_list("student_id", flat=True)
+    )
+    missed_followups = len(overdue_student_ids | overdue_visit_student_ids)
     followups_due = due_this_week + missed_followups
 
     visit_stats = ClinicalVisit.objects.aggregate(
@@ -255,9 +266,10 @@ class UserViewSet(viewsets.ModelViewSet):
             revoke_user_tokens(user)
             user.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
-        except Exception as e:
+        except Exception:
+            logger.exception("Failed to delete user_id=%s", user.id)
             # Catch DB constraints or other unexpected errors and return as clean JSON
-            return Response({"error": f"Failed to delete user: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            return Response({"error": "Failed to delete user."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     def perform_update(self, serializer):
         was_active = serializer.instance.is_active
@@ -272,9 +284,10 @@ class UserViewSet(viewsets.ModelViewSet):
         user.is_active = True
         user.save()
 
-        if hasattr(user, "profile"):
-            user.profile.email_verified = True
-            user.profile.save(update_fields=["email_verified"])
+        Profile.objects.update_or_create(
+            user=user,
+            defaults = {"email_verified": True},
+        )
 
         serializer = self.get_serializer(user)
         return Response(serializer.data)
@@ -283,14 +296,17 @@ class UserViewSet(viewsets.ModelViewSet):
     def reject(self, request, pk=None):
         user = self.get_object()
         if request.user.id == user.id:
-            return Response({"error": "You cannot reject your own account."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"error": "You cannot reject your own account."}, status=status.HTTP_400_BAD_REQUEST) 
+        if user.is_superuser and not request.user.is_superuser:
+            return Response({"error": "Only a superuser can reject a superuser account."}, status=status.HTTP_403_FORBIDDEN) 
         if user.is_active:
             return Response({"error": "Cannot reject an already active user."}, status=status.HTTP_400_BAD_REQUEST)
         try:
             user.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
-        except Exception as e:
-            return Response({"error": f"Failed to reject user: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        except Exception:
+            logger.exception("Failed to reject user_id=%s", user.id)
+            return Response({"error": "Failed to reject user."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @action(detail=False, methods=["get"])
     def pending(self, request):
@@ -451,13 +467,20 @@ def admin_student_detail(request, student_id):
     data: dict[str, Any] = dict(StudentReadSerializer(student).data)
 
     baseline = ClinicalVisit.objects.filter(student=student, visit_type=BASELINE_VISIT).select_related(
-        'ocularexamination', 'lifestylebehavior', 'environmentalfactor'
-    ).first()
+     'ocularexamination', 'lifestylebehavior', 'environmentalfactor', 'clinicalhistory', 'awarenesssafety').first()    
     if baseline:
         data["baseline"] = {
-            "ocular": OcularExaminationSerializer(baseline.get_ocular_exam).data if baseline.get_ocular_exam else {},
-            "lifestyle": LifestyleBehaviorSerializer(baseline.get_lifestyle).data if baseline.get_lifestyle else {},
-            "environment": EnvironmentalFactorSerializer(baseline.get_environment).data if baseline.get_environment else {},
+            "ocular": OcularExaminationSerializer(baseline.get_ocular_exam).data 
+            if baseline.get_ocular_exam else {},
+            "lifestyle": LifestyleBehaviorSerializer(baseline.get_lifestyle).data
+            if baseline.get_lifestyle else {},
+            "environment": EnvironmentalFactorSerializer(baseline.get_environment).data 
+            if baseline.get_environment else {},
+            "history": ClinicalHistorySerializer(baseline.get_clinical_history).data
+            if baseline.get_clinical_history else {},
+            "awareness": AwarenessSafetySerializer(baseline.get_awareness).data
+            if baseline.get_awareness else {},
+
         }
     data["timeline"] = get_student_timeline_data(student)
     return Response(data)
@@ -487,12 +510,14 @@ import uuid
 from django.core.cache import cache
 from rest_framework import generics, serializers
 from django_filters.rest_framework import DjangoFilterBackend
-from backend.core.tasks import generate_export_task, generate_anonymized_export_task
+from backend.core.tasks import (
+    generate_anonymized_export_task,
+    generate_export_task,
+    generate_gcs_signed_export_url,
+)
 from backend.clinic.filters import AdvancedClinicalVisitFilter
 from backend.core.serializers import ClinicalVisitSerializer, StudentReadSerializer
 
-# In-process cache fallback (augmented by Django cache for multi-worker safety)
-_task_results = {}
 TASK_CACHE_PREFIX = "task_export_result:"
 TASK_CACHE_TIMEOUT = 86400  # 24 hours
 
@@ -515,8 +540,7 @@ class AdvancedQueryBuilderView(generics.ListAPIView):
 # Export
 # --------------------------------------------------------------------------- #
 def _store_task_result(task_id: str, file_url: str):
-    """Store task result in Django cache (Redis/LocMem) and memory fallback for multi-worker safety."""
-    _task_results[task_id] = file_url
+    """Store task result in Django cache (Redis in production, LocMem in local dev)."""
     cache.set(f"{TASK_CACHE_PREFIX}{task_id}", file_url, TASK_CACHE_TIMEOUT)
 
 
@@ -612,14 +636,10 @@ class TaskStatusView(APIView):
     permission_classes = ADMIN_ONLY
 
     def get(self, request, task_id):
-        # 1. Check Django cache (works across all Gunicorn/Uvicorn worker processes)
+        # 1. Check Django cache (Redis across all Cloud Run containers / workers)
         file_url = cache.get(f"{TASK_CACHE_PREFIX}{task_id}")
 
-        # 2. Check in-process fallback
-        if not file_url:
-            file_url = _task_results.get(task_id)
-
-        # 3. Check Celery AsyncResult if celery is configured
+        # 2. Check Celery AsyncResult if celery is configured
         if not file_url:
             try:
                 from celery.result import AsyncResult
@@ -658,14 +678,42 @@ class DownloadExportView(APIView):
     permission_classes = ADMIN_ONLY
 
     def get(self, request, file_path):
+        if "\x00" in file_path:
+            raise Http404("Export file not found.")
+
+        normalized_rel = PurePosixPath(file_path.replace("\\", "/"))
+        if normalized_rel.is_absolute() or ".." in normalized_rel.parts:
+            raise Http404("Export file not found.")
+
+        suffix = normalized_rel.suffix.lower()
+        if suffix not in EXPORT_CONTENT_TYPES:
+            raise Http404("Export file not found.")
+
+        # In production (GCS configured), issue a fresh short-lived V4 signed URL.
+        bucket_name = getattr(settings, "GCS_BUCKET_NAME", "").strip()
+        if bucket_name:
+            from google.cloud import storage
+
+            blob_name = f"exports/{normalized_rel.as_posix().lstrip('/')}"
+            blob = storage.Client().bucket(bucket_name).blob(blob_name)
+            if not blob.exists():
+                raise Http404("Export file not found.")
+            signed_url = generate_gcs_signed_export_url(
+                blob_name=blob_name,
+                filename=normalized_rel.name,
+                content_type=EXPORT_CONTENT_TYPES[suffix],
+            )
+            return HttpResponseRedirect(signed_url)
+
         exports_root = (Path(settings.MEDIA_ROOT) / "exports").resolve()
-        target = (exports_root / file_path).resolve()
+        try:
+            target = (exports_root / file_path).resolve()
+        except (ValueError, OSError):
+            raise Http404("Export file not found.")
 
         # Block path traversal (../, symlinks), unexpected extensions, and missing files.
-        suffix = target.suffix.lower()
         if (
             not target.is_relative_to(exports_root)
-            or suffix not in EXPORT_CONTENT_TYPES
             or not target.is_file()
         ):
             raise Http404("Export file not found.")

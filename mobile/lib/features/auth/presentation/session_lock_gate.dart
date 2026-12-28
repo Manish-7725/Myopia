@@ -67,7 +67,8 @@ class _SessionLockGateState extends State<SessionLockGate>
     if (state == AppLifecycleState.resumed) {
       final pausedAt = _backgroundedAt;
       _backgroundedAt = null;
-      if (pausedAt != null && _now().difference(pausedAt) >= widget.lockTimeout) {
+      if (pausedAt != null &&
+          _now().difference(pausedAt) >= widget.lockTimeout) {
         _lockIfAuthenticated();
       }
     }
@@ -103,18 +104,30 @@ class _SessionLockGateState extends State<SessionLockGate>
     );
     if (!mounted) return;
 
-    setState(() {
-      _isUnlocking = false;
-      if (outcome.authenticated) {
+    if (outcome.authenticated) {
+      final usable = await _storage.hasUsableSession();
+      if (!mounted) return;
+      if (!usable) {
+        setState(() => _isUnlocking = false);
+        await _fallbackToPasswordLogin();
+        return;
+      }
+      setState(() {
+        _isUnlocking = false;
         _isLocked = false;
         _errorMessage = null;
-      } else {
+      });
+    } else {
+      setState(() {
+        _isUnlocking = false;
         _errorMessage = outcome.errorMessage;
-      }
-    });
+      });
+    }
   }
 
   Future<void> _fallbackToPasswordLogin() async {
+    await _storage.clearAll();
+    if (!mounted) return;
     setState(() {
       _isLocked = false;
       _errorMessage = null;
@@ -124,12 +137,14 @@ class _SessionLockGateState extends State<SessionLockGate>
 
   @override
   Widget build(BuildContext context) {
-    if (!_isLocked) return widget.child;
-
     return Stack(
       children: [
-        ExcludeSemantics(child: IgnorePointer(child: widget.child)),
-        Positioned.fill(
+        ExcludeSemantics(
+          excluding: _isLocked,
+          child: IgnorePointer(ignoring: _isLocked, child: widget.child),
+        ),
+        if (_isLocked)
+          Positioned.fill(
           child: Material(
             color: Theme.of(context).scaffoldBackgroundColor,
             child: SafeArea(
@@ -175,7 +190,9 @@ class _SessionLockGateState extends State<SessionLockGate>
                         ],
                         const SizedBox(height: 24),
                         ElevatedButton.icon(
-                          onPressed: _isUnlocking ? null : _unlockWithBiometrics,
+                          onPressed: _isUnlocking
+                              ? null
+                              : _unlockWithBiometrics,
                           icon: _isUnlocking
                               ? const SizedBox(
                                   height: 18,
@@ -186,7 +203,9 @@ class _SessionLockGateState extends State<SessionLockGate>
                                   ),
                                 )
                               : const Icon(Icons.fingerprint),
-                          label: const Text('Unlock with Fingerprint / Face ID'),
+                          label: const Text(
+                            'Unlock with Fingerprint / Face ID',
+                          ),
                         ),
                         const SizedBox(height: 12),
                         OutlinedButton(

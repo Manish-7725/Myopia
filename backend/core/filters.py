@@ -90,7 +90,7 @@ def apply_followup_status_filters(queryset, raw_status, *, date_field='visit_dat
     if status in {'scheduled', 'due', 'upcoming'}:
         return queryset.filter(**{f'{date_field}__gte': today})
     if status == 'overdue':
-        return queryset.filter(**{f'{date_field}__lt': today}).exclude(status__in=['validated', 'locked'])
+        return queryset.filter(**{f'{date_field}__lt': today}).exclude(status__in=['submitted', 'validated', 'locked'])
     if status == 'completed':
         return queryset.filter(status__in=['submitted', 'validated', 'locked'])
 

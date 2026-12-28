@@ -4,7 +4,7 @@ import logging
 import os
 import threading
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 import cv2
 
 from .exceptions import (
@@ -118,11 +118,17 @@ class FaceRecognitionService:
                     f"Invalid base64 encoding: {str(exc)}"
                 )
             
-            # Open and validate image
+            # Open, validate dimensions before pixel decode, and apply EXIF orientation
             try:
                 img_bytes = io.BytesIO(img_data)
-                img_pil = Image.open(img_bytes)
-                img_pil = img_pil.convert('RGB')
+                with Image.open(img_bytes) as opened_img:
+                    width, height = opened_img.size
+                    if width <= 0 or height <= 0 or (width * height) > 16_000_000:
+                        raise CorruptedImageError("Image resolution exceeds the 16MP safety limit.")
+                    transposed = ImageOps.exif_transpose(opened_img)
+                    img_pil = transposed.convert('RGB')
+            except CorruptedImageError:
+                raise
             except (IOError, OSError, Image.UnidentifiedImageError) as exc:
                 raise CorruptedImageError(
                     f"Image file is corrupted or invalid: {str(exc)}"
@@ -132,18 +138,31 @@ class FaceRecognitionService:
                     f"Unexpected error decoding image: {str(exc)}"
                 )
             
-            # Convert PIL image to numpy array (RGB)
+            # Convert PIL image to numpy array (RGB) and cap max side at 1280px
+
             try:
                 img_np = np.array(img_pil)
                 if img_np.size == 0:
                     raise CorruptedImageError("Image has no pixel data")
+                
                 # OpenCV expects BGR
                 img_bgr = cv2.cvtColor(img_np, cv2.COLOR_RGB2BGR)
+                img_h, img_w = img_bgr.shape[:2]
+                max_side = max(img_h, img_w)
+                if max_side > 1280:
+                    scale = 1280.0 / max_side
+                    img_bgr =cv2.resize(
+                        img_bgr, 
+                        (max(1, int(img_w * scale)), max(1, 
+                        int(img_h * scale))),
+                        interpolation =cv2.INTER_AREA,
+                    )
                 return img_bgr
             except cv2.error as exc:
                 raise CorruptedImageError(
                     f"Error converting image format: {str(exc)}"
                 )
+                
         except CorruptedImageError:
             raise
         except Exception as exc:
@@ -296,6 +315,16 @@ class FaceRecognitionService:
             return cls._detector.detect(img)
 
     @classmethod
+    def _extract_face_feature(cls, img: np.ndarray, face_row: np.ndarray) -> list[float]:
+        """Align a face and extract its 128-d embedding under _model_lock."""
+        with cls._model_lock:
+            if cls._recognizer is None:
+                cls._initialize_models()
+            aligned_face = cls._recognizer.alignCrop(img, face_row)
+            feature = cls._recognizer.feature(aligned_face)
+        return feature[0].tolist()
+
+    @classmethod
     def get_face_encoding(cls, image_data: str, is_base64: bool = True, check_anti_spoof: bool = True) -> list:
         """
         Extracts a 128-dimensional face encoding from an image using OpenCV SFace.
@@ -328,42 +357,87 @@ class FaceRecognitionService:
             if not is_live:
                 raise FaceSpoofDetectedError(message)
 
-        # Align the face (Crop and align based on landmarks)
-        aligned_face = cls._recognizer.alignCrop(img, faces[0])
+        # # Align the face (Crop and align based on landmarks)
+        # aligned_face = cls._recognizer.alignCrop(img, faces[0])
         
-        # Extract features (128-d vector)
-        feature = cls._recognizer.feature(aligned_face)
+        # # Extract features (128-d vector)
+        # feature = cls._recognizer.feature(aligned_face)
         
         # Normalize the feature to a 1D list of floats for JSON serialization
-        return feature[0].tolist()
+        return cls._extract_face_feature(img, faces[0])
 
-    @classmethod
-    def _find_best_match(cls, target_feature: np.ndarray, known_encodings_dict: dict, tolerance: float):
-        """Return (best_match_id, best_match_score) across valid stored candidate vectors."""
-        best_match_id = None
-        best_match_score = -1.0  # Cosine similarity ranges from -1 to 1
+    @staticmethod
+    def _build_candidate_matrix(
+        known_encodings_dict: dict,
+        expected_dim: int,
+    ) -> tuple[list, np.ndarray]:
+        """Build (valid_ids, unit_normalized_matrix) of shape (N, expected_dim) lock-free."""
+        valid_ids: list = []
+        valid_rows: list[np.ndarray] = []
 
         for person_id, known_encoding in known_encodings_dict.items():
-            if not isinstance(known_encoding, (list, tuple)) or len(known_encoding) == 0:
+            if not isinstance(known_encoding, (list, tuple, np.ndarray)):
                 continue
             try:
-                known_feature = np.array([known_encoding], dtype=np.float32)
-                if known_feature.ndim != 2 or known_feature.shape[1] != target_feature.shape[1]:
-                    continue
-                score = cls._recognizer.match(
-                    known_feature,
-                    target_feature,
-                    cv2.FaceRecognizerSF_FR_COSINE
-                )
-            except Exception as exc:
+                row = np.asarray(known_encoding, dtype=np.float32)
+            except (TypeError, ValueError) as exc:
                 logger.warning("Skipping invalid face encoding for %s: %s", person_id, exc)
                 continue
 
-            if score >= tolerance and score > best_match_score:
-                best_match_score = float(score)
-                best_match_id = person_id
+            if row.ndim != 1 or row.shape[0] != expected_dim:
+                continue
+            if not np.all(np.isfinite(row)):
+                logger.warning("Skipping non-finite face encoding for %s", person_id)
+                continue
+            valid_ids.append(person_id)
+            valid_rows.append(row)
 
-        return best_match_id, best_match_score
+        if not valid_rows:
+            return [], np.empty((0, expected_dim), dtype=np.float32)
+
+        matrix = np.vstack(valid_rows)
+        norms = np.linalg.norm(matrix, axis=1)
+        nonzero_mask = np.isfinite(norms) & (norms > 0.0)
+        if not np.all(nonzero_mask):
+            valid_ids = [pid for pid, keep in zip(valid_ids, nonzero_mask) if keep]
+            matrix = matrix[nonzero_mask]
+            norms = norms[nonzero_mask]
+            if matrix.shape[0] == 0:
+                return [], np.empty((0, expected_dim), dtype=np.float32)
+
+        unit_matrix = matrix / norms[:, np.newaxis]
+        return valid_ids, unit_matrix
+
+    @classmethod
+    def _find_best_match(cls, target_feature: np.ndarray, known_encodings_dict: dict, tolerance: float):
+        """Return (best_match_id, best_match_score) via vectorized NumPy cosine similarity outside _model_lock."""
+        if not known_encodings_dict:
+            return None, -1.0
+
+        try:
+            target_vec = np.asarray(target_feature, dtype=np.float32).reshape(-1)
+        except (TypeError, ValueError):
+            return None, -1.0
+
+        if target_vec.size == 0 or not np.all(np.isfinite(target_vec)):
+            return None, -1.0
+
+        target_norm = float(np.linalg.norm(target_vec))
+        if target_norm == 0.0 or not np.isfinite(target_norm):
+            return None, -1.0
+
+        target_unit = target_vec / target_norm
+        valid_ids, unit_matrix = cls._build_candidate_matrix(known_encodings_dict, target_unit.shape[0])
+        if not valid_ids:
+            return None, -1.0
+
+        scores = unit_matrix @ target_unit
+        best_idx = int(np.argmax(scores))
+        best_score = float(scores[best_idx])
+
+        if best_score >= tolerance:
+            return valid_ids[best_idx], best_score
+        return None, -1.0
 
     @classmethod
     def compare_faces(cls, known_encodings_dict: dict, unknown_image_data: str, tolerance: float = 0.363) -> str:
@@ -381,9 +455,6 @@ class FaceRecognitionService:
 
         unknown_encoding = cls.get_face_encoding(unknown_image_data, is_base64=True)
         unknown_feature = np.array([unknown_encoding], dtype=np.float32)
-
-        # Ensure models are initialized before matching
-        cls._initialize_models()
 
         best_match_id, _ = cls._find_best_match(unknown_feature, known_encodings_dict, tolerance)
         return best_match_id
@@ -414,12 +485,8 @@ class FaceRecognitionService:
         detected_faces = []
         for idx, face in enumerate(faces):
             try:
-                # Align the face
-                aligned_face = cls._recognizer.alignCrop(img, face)
-                
-                # Extract features
-                feature = cls._recognizer.feature(aligned_face)
-                encoding = feature[0].tolist()
+            
+                encoding = cls._extract_face_feature(img, face)
                 
                 # Extract bounding box and confidence
                 bbox = face[:4].tolist()  # [x, y, w, h]
@@ -445,32 +512,61 @@ class FaceRecognitionService:
     @classmethod
     def match_multiple_faces(cls, face_encodings: list, known_encodings_dict: dict, tolerance: float = 0.363) -> list:
         """
-        Matches multiple face encodings against known encodings.
-        
+        Matches multiple face encodings against known encodings using vectorized NumPy
+        cosine similarity outside _model_lock.
+
         :param face_encodings: List of 128-d encoding lists
         :param known_encodings_dict: Dictionary mapping IDs to 128-d encoding lists
         :param tolerance: Cosine similarity threshold
         :return: List of match results for each face
         """
-        cls._initialize_models()
-        results = []
+        if not face_encodings:
+            return []
 
-        for face_encoding in face_encodings:
-            if not isinstance(face_encoding, (list, tuple)) or len(face_encoding) == 0:
-                results.append({'person_id': None, 'confidence': None})
+        results = [{'person_id': None, 'confidence': None} for _ in face_encodings]
+        if not known_encodings_dict:
+            return results
+
+        valid_queries: list[tuple[int, np.ndarray]] = []
+        expected_dim: int | None = None
+
+        for idx, face_encoding in enumerate(face_encodings):
+            if not isinstance(face_encoding, (list, tuple, np.ndarray)) or len(face_encoding) == 0:
                 continue
+            try:
+                vec = np.asarray(face_encoding, dtype=np.float32).reshape(-1)
+            except (TypeError, ValueError):
+                continue
+            if vec.size == 0 or not np.all(np.isfinite(vec)):
+                continue
+            norm = float(np.linalg.norm(vec))
+            if norm == 0.0 or not np.isfinite(norm):
+                continue
+            if expected_dim is None:
+                expected_dim = vec.shape[0]
+            if vec.shape[0] != expected_dim:
+                continue
+            valid_queries.append((idx, vec / norm))
 
-            face_feature = np.array([face_encoding], dtype=np.float32)
-            best_match_id, best_match_score = cls._find_best_match(
-                face_feature,
-                known_encodings_dict,
-                tolerance,
-            )
+        if not valid_queries or expected_dim is None:
+            return results
 
-            results.append({
-                'person_id': best_match_id,
-                'confidence': round(best_match_score, 4) if best_match_id else None
-            })
+        valid_ids, unit_matrix = cls._build_candidate_matrix(known_encodings_dict, expected_dim)
+        if not valid_ids:
+            return results
+
+        query_matrix = np.vstack([unit_vec for _, unit_vec in valid_queries])
+        score_matrix = query_matrix @ unit_matrix.T
+        best_indices = np.argmax(score_matrix, axis=1)
+
+        for row_idx, (orig_idx, _) in enumerate(valid_queries):
+            best_col = int(best_indices[row_idx])
+            best_score = float(score_matrix[row_idx, best_col])
+            if best_score >= tolerance:
+                results[orig_idx] = {
+                    'person_id': valid_ids[best_col],
+                    'confidence': round(best_score, 4),
+                }
 
         return results
 

@@ -12,6 +12,9 @@ from backend.clinic.models import Student
 from backend.face_recognition.engine import FaceRecognitionService
 from backend.face_recognition.exceptions import (
     CorruptedImageError,
+    FaceSpoofDetectedError,
+    LowQualityFaceError,
+    MultipleFacesFoundError,
     ModelLoadingError,
     NoFaceFoundError,
 )
@@ -56,7 +59,7 @@ def detect_and_match_multiple_faces(self, image_data, request_id=None):
         
         # Get cached face encodings for matching
         known_encodings_dict = cache.get('face_encodings_dict')
-        if not known_encodings_dict:
+        if known_encodings_dict is None:
             # Cache miss, fetch from database
             students = Student.objects.filter(
                 face_encoding__isnull=False
@@ -65,17 +68,34 @@ def detect_and_match_multiple_faces(self, image_data, request_id=None):
                 s.student_id: s.face_encoding for s in students
             }
             cache.set('face_encodings_dict', known_encodings_dict, 3600)
-        
+
         # Extract encodings from detected faces
         face_encodings = [face['encoding'] for face in detected_faces]
-        
-        # Match faces
+
+        # Match faces first before pre-loading student records
         match_results = []
         if known_encodings_dict:
             match_results = FaceRecognitionService.match_multiple_faces(
                 face_encodings, known_encodings_dict
             )
-        
+
+        # Pre-load matched students in one query instead of N+1 .get() calls
+        matched_ids = {
+            match_results[idx]['person_id']
+            for idx in range(min(len(detected_faces), len(match_results)))
+            if match_results[idx].get('person_id')
+        }
+        students_by_id = (
+            {
+                s.student_id: s
+                for s in Student.objects.filter(student_id__in=matched_ids).only(
+                    'student_id', 'name', 'status'
+                )
+            }
+            if matched_ids
+            else {}
+        )
+
         # Build response
         results = []
         for face_idx, face in enumerate(detected_faces):
@@ -85,23 +105,20 @@ def detect_and_match_multiple_faces(self, image_data, request_id=None):
                 'confidence': face['confidence'],
                 'match': None
             }
-            
+
             if match_results and face_idx < len(match_results):
                 match_info = match_results[face_idx]
-                if match_info['person_id']:
-                    try:
-                        student = Student.objects.get(
-                            student_id=match_info['person_id']
-                        )
-                        face_result['match'] = {
-                            'student_id': student.student_id,
-                            'name': student.name,
-                            'status': student.status,
-                            'confidence': match_info['confidence']
-                        }
-                    except Student.DoesNotExist:
-                        pass
-            
+                person_id = match_info.get('person_id')
+                student = students_by_id.get(person_id) if person_id else None
+
+                if student is not None:
+                    face_result['match'] = {
+                        'student_id': student.student_id,
+                        'name': student.name,
+                        'status': student.status,
+                        'confidence': match_info['confidence']
+                    }
+
             results.append(face_result)
         
         logger.info(f"Face detection task completed (request_id={request_id}, faces={len(results)})")
@@ -129,6 +146,13 @@ def detect_and_match_multiple_faces(self, image_data, request_id=None):
             'status': 'success',
             'message': 'No faces detected',
             'faces': [],
+            'request_id': request_id
+        }
+    except (LowQualityFaceError, FaceSpoofDetectedError,ValueError) as exc:
+        logger.warning(f"Face detection input error in task: {str(exc)}")
+        return {
+            'status': 'error',
+            'error': str(exc),
             'request_id': request_id
         }
     except Exception as exc:
@@ -160,6 +184,7 @@ def register_face_async(self, student_id, image_data, request_id=None):
         student = Student.objects.get(student_id=student_id)
         student.face_encoding = encoding
         student.save(update_fields=['face_encoding'])
+        cache.delete('face_encodings_dict')
         
         logger.info(f"Face registration completed (request_id={request_id}, student_id={student_id})")
         
@@ -189,6 +214,21 @@ def register_face_async(self, student_id, image_data, request_id=None):
     except ModelLoadingError as exc:
         logger.critical(f"Model loading error in registration task: {str(exc)}")
         raise self.retry(exc=exc, countdown=2 ** self.request.retries)
+
+    except (
+        NoFaceFoundError,
+        MultipleFacesFoundError,
+        LowQualityFaceError,
+        FaceSpoofDetectedError,
+        ValueError,
+        ) as exc:
+        logger.warning(f"Invalid face image in registration task: {str(exc)}")
+        return {
+       'status': 'error',
+       'error': str(exc),
+       'student_id': student_id,
+       'request_id': request_id
+   }
     except Exception as exc:
         logger.exception(f"Error in face registration task (request_id={request_id}, student_id={student_id})")
         raise self.retry(exc=exc, countdown=2 ** self.request.retries)

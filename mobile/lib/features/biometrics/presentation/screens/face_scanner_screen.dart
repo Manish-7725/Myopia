@@ -13,17 +13,14 @@ class FaceScannerScreen extends StatefulWidget {
   final String? studentId;
   final String? studentName;
 
-  const FaceScannerScreen({
-    super.key,
-    this.studentId,
-    this.studentName,
-  });
+  const FaceScannerScreen({super.key, this.studentId, this.studentName});
 
   @override
   State<FaceScannerScreen> createState() => _FaceScannerScreenState();
 }
 
-class _FaceScannerScreenState extends State<FaceScannerScreen> {
+class _FaceScannerScreenState extends State<FaceScannerScreen>
+    with WidgetsBindingObserver {
   final _repo = BiometricRepository();
   List<CameraDescription> _cameras = [];
   CameraController? _controller;
@@ -35,7 +32,32 @@ class _FaceScannerScreenState extends State<FaceScannerScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initCamera();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      if (!_isScanning) {
+        final oldController = _controller;
+        _controller = null;
+        oldController?.dispose();
+      }
+    } else if (state == AppLifecycleState.resumed) {
+      if (mounted && _controller == null && !_isInitializing) {
+        setState(() => _isInitializing = true);
+        _initCamera();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _controller?.dispose();
+    super.dispose();
   }
 
   Future<void> _initCamera() async {
@@ -67,7 +89,7 @@ class _FaceScannerScreenState extends State<FaceScannerScreen> {
   }
 
   Future<void> _switchCamera() async {
-    if (_cameras.length < 2 || _isInitializing) return;
+    if (_cameras.length < 2 || _isInitializing || _isScanning) return;
     _selectedCameraIndex = (_selectedCameraIndex + 1) % _cameras.length;
     final previousController = _controller;
     _controller = null;
@@ -148,10 +170,7 @@ class _FaceScannerScreenState extends State<FaceScannerScreen> {
         if (result.isMatch && result.studentId != null) {
           _showMatchDialog(result);
         } else {
-          _showRetryDialog(
-            title: 'No Match Found',
-            message: result.message,
-          );
+          _showRetryDialog(title: 'No Match Found', message: result.message);
         }
       }
     } catch (e) {
@@ -348,12 +367,6 @@ class _FaceScannerScreenState extends State<FaceScannerScreen> {
         ],
       ),
     );
-  }
-
-  @override
-  void dispose() {
-    _controller?.dispose();
-    super.dispose();
   }
 
   @override

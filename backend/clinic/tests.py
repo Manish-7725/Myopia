@@ -172,6 +172,138 @@ class StudentBatchImportTests(TestCase):
         self.assertEqual(exam.spherical_power_right_eye, "-2.25")
         self.assertEqual(exam.spherical_power_left_eye, "-2.5")
 
+    def test_import_preserves_iso_dates_rejects_numbers_and_guards_duplicates_and_xls(self):
+        """ISO/DMY dates parse accurately, invalid/numeric dates reject (never silently save today), inf sanitizes, .xls/dupes reject."""
+        from backend.clinic.models import ClinicalVisit
+
+        valid_csv = """
+        name,age,gender,visit_date,height
+        Iso Date Child,10,Female,2026-04-07,138.5
+        Dmy Date Child,11,Male,08/04/2026,inf
+        Blank Date Child,9,Other,,125.0
+        """
+        file_obj = self._create_mock_file(valid_csv, filename="IMPORT.CSV")
+        preview_res = process_student_import(file_obj, self.user, preview=True)
+        self.assertTrue(preview_res["summary"]["can_commit"])
+        # Non-finite float 'inf' must sanitize cleanly to '' instead of breaking JSON encoding.
+        self.assertEqual(preview_res["data"][1]["height"], "")
+
+        file_obj.seek(0)
+        commit_res = process_student_import(file_obj, self.user, preview=False)
+        self.assertEqual(commit_res["created"], 3)
+
+        iso_visit = ClinicalVisit.objects.get(student__name="Iso Date Child")
+        self.assertEqual(iso_visit.visit_date, date(2026, 4, 7))
+        dmy_visit = ClinicalVisit.objects.get(student__name="Dmy Date Child")
+        self.assertEqual(dmy_visit.visit_date, date(2026, 4, 8))
+        blank_visit = ClinicalVisit.objects.get(student__name="Blank Date Child")
+        self.assertIsNotNone(blank_visit.visit_date)
+
+        # Invalid numeric or garbage dates must be rejected instead of silently saving today
+        invalid_date_csv = """
+        name,age,gender,visit_date
+        Num Date Child,9,Other,2
+        Garbage Date Child,10,Female,not-a-date
+        """
+        bad_date_file = self._create_mock_file(invalid_date_csv, filename="bad_dates.csv")
+        bad_preview = process_student_import(bad_date_file, self.user, preview=True)
+        self.assertFalse(bad_preview["summary"]["can_commit"])
+        self.assertEqual(bad_preview["summary"]["error_count"], 2)
+        self.assertTrue(any("Invalid visit date" in e for e in bad_preview["data"][0]["__errors"]))
+        self.assertTrue(any("Invalid visit date" in e for e in bad_preview["data"][1]["__errors"]))
+
+        bad_date_file.seek(0)
+        with self.assertRaises(ValueError):
+            process_student_import(bad_date_file, self.user, preview=False)
+        self.assertFalse(Student.objects.filter(name="Num Date Child").exists())
+
+        xls_file = self._create_mock_file("name,age\nTest,10\n", filename="legacy.xls")
+        with self.assertRaises(ValueError):
+            process_student_import(xls_file, self.user, preview=True)
+
+        dupe_file = self._create_mock_file("Name,name,age\nA,B,10\n", filename="dupes.csv")
+        with self.assertRaises(ValueError):
+            process_student_import(dupe_file, self.user, preview=True)
+
+    def test_import_preview_validates_negative_siblings_and_field_lengths(self):
+        """Preview rejects negative num_siblings/siblings_myopia and overlong CharFields before commit."""
+        long_school = "S" * 105
+        long_sphere = "-1.50 DS / -0.75 DC x 180"  # 25 chars > max_length=20
+
+        csv_content = (
+            "name,age,gender,num_siblings,siblings_myopia,school_name,sphere_re\n"
+            f"Neg Sib Child,10,Male,-2,0,Good School,-1.25\n"
+            f"Neg Myopia Sib,10,Female,2,-1,Good School,-1.25\n"
+            f"Long School Kid,11,Male,1,0,{long_school},-1.25\n"
+            f"Long Sphere Kid,12,Female,1,0,Good School,{long_sphere}\n"
+        )
+        file_obj = self._create_mock_file(csv_content)
+        preview = process_student_import(file_obj, self.user, preview=True)
+
+        self.assertFalse(preview["summary"]["can_commit"])
+        self.assertEqual(preview["summary"]["error_count"], 4)
+        self.assertTrue(any("cannot be negative" in e for e in preview["data"][0]["__errors"]))
+        self.assertTrue(any("cannot be negative" in e for e in preview["data"][1]["__errors"]))
+        self.assertTrue(any("school_name" in e and "100" in e for e in preview["data"][2]["__errors"]))
+        self.assertTrue(any("spherical_power_right_eye" in e and "20" in e for e in preview["data"][3]["__errors"]))
+
+        file_obj.seek(0)
+        with self.assertRaises(ValueError):
+            process_student_import(file_obj, self.user, preview=False)
+        self.assertEqual(Student.objects.count(), 0)
+
+    def test_clinical_import_is_batch_optimized_with_constant_query_count(self):
+        """Importing 25 full clinical rows executes O(1) batched SQL queries instead of ~49 queries/row."""
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from backend.clinic.models import ClinicalVisit
+
+        header = (
+            "student_id,name,age,gender,school,num_siblings,visit_date,"
+            "sphere_re,outdoor_duration,school_type,compliance,source_of_awareness"
+        )
+        rows = [
+            f"STU-BATCH-{i:03d},Batch Child {i},10,Male,Camp School,1,2026-03-15,-1.50,1-2 hrs,Urban,Always,School"
+            for i in range(25)
+        ]
+        csv_content = "\n".join([header, *rows])
+        file_obj = self._create_mock_file(csv_content)
+
+        with CaptureQueriesContext(connection) as ctx:
+            result = process_student_import(file_obj, self.user, preview=False)
+
+        self.assertEqual(result["created"], 25)
+        self.assertEqual(result["updated"], 0)
+        # Constant batched query count (well under 30 queries total vs ~1,225 unbatched)
+        self.assertLessEqual(len(ctx), 30)
+
+        sample = Student.objects.get(student_id="STU-BATCH-010")
+        self.assertEqual(sample.next_follow_up_date, date(2026, 9, 11))
+        visit = ClinicalVisit.objects.get(student=sample, visit_type="BASELINE")
+        self.assertEqual(visit.get_ocular_exam.spherical_power_right_eye, "-1.5")
+        self.assertEqual(visit.get_lifestyle.outdoor_duration, "1-2 hrs")
+        self.assertEqual(visit.get_environment.school_type, "Urban")
+        self.assertEqual(visit.get_clinical_history.compliance, "Always")
+        self.assertEqual(visit.get_awareness.source_of_awareness, "School")
+
+        # Re-importing same students updates in batch with zero duplicates
+        updated_rows = [
+            f"STU-BATCH-{i:03d},Batch Child Updated {i},11,Male,Camp School,2,2026-04-01,-1.75,2-3 hrs,Urban,Always,School"
+            for i in range(25)
+        ]
+        reimport_file = self._create_mock_file("\n".join([header, *updated_rows]))
+        with CaptureQueriesContext(connection) as update_ctx:
+            update_result = process_student_import(reimport_file, self.user, preview=False)
+
+        self.assertEqual(update_result["created"], 0)
+        self.assertEqual(update_result["updated"], 25)
+        self.assertLessEqual(len(update_ctx), 30)
+        sample.refresh_from_db()
+        self.assertEqual(sample.name, "Batch Child Updated 10")
+        self.assertEqual(sample.num_siblings, 2)
+        visit.refresh_from_db()
+        self.assertEqual(visit.get_ocular_exam.spherical_power_right_eye, "-1.75")
+
 
 class StudentDetailApiContractTests(APITestCase):
     """Regression tests for mobile/shared student cohort and detail API endpoints."""
@@ -388,7 +520,8 @@ class UserDashboardRegressionTests(APITestCase):
         self.assertContains(response, 'id="userNotificationsDropdown"')
         self.assertContains(response, 'id="userNotificationBadge"')
         self.assertContains(response, 'id="profileCurrentPassword"')
-        self.assertContains(response, 'user_dash.js?v=20261127-1')
+        self.assertContains(response, '/static/js/user_dash.js')
+        self.assertNotContains(response, 'user_dash.js?v=')
         self.assertNotContains(response, '/static/images/default-avatar.png')
 
     def test_user_profile_and_search_endpoints_return_filtered_results(self):
@@ -480,9 +613,12 @@ class AdminDashboardRegressionTests(APITestCase):
             'id="profileCurrentPassword"',
             'id="exportDatasetType"',
             'ml-ready',
-            'admin_dash.js?v=20261127-1',
+            '/static/js/admin_dash.js',
         ):
             self.assertContains(response, element_id)
+        self.assertNotContains(response, 'admin_dash.js?v=')
+        self.assertContains(response, '<input type="text" class="form-control" id="edit_outdoor_time">')
+        self.assertNotContains(response, '<input type="time" class="form-control" id="edit_outdoor_time">')
         self.assertNotContains(response, 'Lena Kaur')
         self.assertNotContains(response, 'Mohit Rao')
 
@@ -565,6 +701,94 @@ class AdminDashboardRegressionTests(APITestCase):
         self.client.force_authenticate(user=None)
         unauth_resp = self.client.get(std_resp.data["result"])
         self.assertEqual(unauth_resp.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_admin_student_detail_returns_baseline_clinical_history(self):
+        """GET /api/admin/student/<id>/ returns baseline sections including ClinicalHistory without AttributeError."""
+        from backend.clinic.models import ClinicalHistory
+
+        self.client.force_authenticate(user=self.admin)
+        url = f"/api/admin/student/{self.flagged_student.student_id}/"
+
+        # 1. Baseline visit without ClinicalHistory -> empty dict, no 500
+        resp_empty = self.client.get(url)
+        self.assertEqual(resp_empty.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp_empty.data["student_id"], self.flagged_student.student_id)
+        self.assertEqual(resp_empty.data["baseline"]["history"], {})
+        self.assertEqual(
+            resp_empty.data["baseline"]["ocular"]["spherical_power_right_eye"],
+            "-1.50",
+        )
+
+        # 2. Baseline visit with ClinicalHistory -> serialized fields returned cleanly
+        ClinicalHistory.objects.create(
+            visit=self.visit_baseline,
+            diagnosed_earlier=True,
+            age_at_diagnosis=8,
+            compliance="Always",
+        )
+        resp_populated = self.client.get(url)
+        self.assertEqual(resp_populated.status_code, status.HTTP_200_OK)
+        self.assertTrue(resp_populated.data["baseline"]["history"]["diagnosed_earlier"])
+        self.assertEqual(resp_populated.data["baseline"]["history"]["age_at_diagnosis"], 8)
+        self.assertEqual(resp_populated.data["baseline"]["history"]["compliance"], "Always")
+
+    def test_healthz_exempt_from_ssl_redirect_and_no_hardcoded_ip(self):
+        """/healthz/ returns 200 even with SECURE_SSL_REDIRECT=True and hardcoded IP is removed."""
+        from django.conf import settings
+        from django.test import override_settings
+
+        self.assertNotIn("http://65.1.105.187", settings.CSRF_TRUSTED_ORIGINS)
+        self.assertIn(r"^healthz/$", settings.SECURE_REDIRECT_EXEMPT)
+
+        with override_settings(SECURE_SSL_REDIRECT=True):
+            resp = self.client.get("/healthz/")
+            self.assertEqual(resp.status_code, status.HTTP_200_OK)
+            self.assertEqual(resp.json(), {"status": "ok"})
+
+    def test_gcs_signed_url_exports_and_download_redirect(self):
+        """When GCS_BUCKET_NAME is set, exports upload to GCS and return V4 signed URLs."""
+        from unittest.mock import MagicMock, patch
+        from django.test import override_settings
+
+        self.client.force_authenticate(user=self.admin)
+
+        mock_blob = MagicMock()
+        mock_blob.exists.return_value = True
+        mock_blob.generate_signed_url.return_value = (
+            "https://storage.googleapis.com/myopia-prod-bucket/exports/Study_Export_12345678.csv?X-Goog-Signature=abc"
+        )
+        mock_bucket = MagicMock()
+        mock_bucket.blob.return_value = mock_blob
+        mock_storage_client = MagicMock()
+        mock_storage_client.bucket.return_value = mock_bucket
+
+        mock_creds = MagicMock()
+        mock_creds.signer = object()  # Local keyfile credential path
+
+        with (
+            override_settings(GCS_BUCKET_NAME="myopia-prod-bucket"),
+            patch("google.cloud.storage.Client", return_value=mock_storage_client),
+            patch("google.auth.default", return_value=(mock_creds, "myopia-prod")),
+        ):
+            # 1. Standard export returns signed GCS URL
+            resp = self.client.get(reverse("export-excel"), {"format": "CSV", "sections": "F"})
+            self.assertEqual(resp.status_code, status.HTTP_202_ACCEPTED)
+            self.assertTrue(resp.data["result"].startswith("https://storage.googleapis.com/"))
+            mock_blob.upload_from_filename.assert_called_once()
+            mock_blob.generate_signed_url.assert_called()
+
+            # 2. ML-ready export uploads to exports/ml_ready/... and returns signed GCS URL
+            ml_resp = self.client.get(reverse("export-ml-ready"), {"format": "csv", "sections": "F"})
+            self.assertEqual(ml_resp.status_code, status.HTTP_202_ACCEPTED)
+            self.assertTrue(ml_resp.data["result"].startswith("https://storage.googleapis.com/"))
+
+            # 3. DownloadExportView redirects to fresh signed URL and still blocks path traversal
+            dl_resp = self.client.get("/api/admin/exports/download/Study_Export_12345678.csv")
+            self.assertEqual(dl_resp.status_code, status.HTTP_302_FOUND)
+            self.assertTrue(dl_resp["Location"].startswith("https://storage.googleapis.com/"))
+
+            bad_resp = self.client.get("/api/admin/exports/download/../../etc/passwd")
+            self.assertEqual(bad_resp.status_code, status.HTTP_404_NOT_FOUND)
 
     def test_followup_submission_persists_dynamic_responses(self):
         """FollowupVisitSerializer persists dynamic_responses onto the ClinicalVisit record."""
@@ -763,3 +987,217 @@ class AdminDashboardRegressionTests(APITestCase):
             {"visit_from": "2026-12-01", "visit_to": "2026-11-01"},
         )
         self.assertEqual(inverted.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_export_sanitizes_formulas_blocks_null_byte_and_gates_schema_docs(self):
+        """Exports neutralize formula prefixes, null bytes return 404, and schema docs require admin auth."""
+        import csv
+        import os
+        from django.conf import settings
+        from backend.clinic.models import ClinicalVisit, OcularExamination
+
+        formula_student = Student.objects.create(
+            student_id="STU-FORMULA-1",
+            name="=CMD|' /C calc'!A0",
+            age=10,
+            gender="Male",
+        )
+        visit = ClinicalVisit.objects.create(
+            student=formula_student,
+            visit_date=date(2026, 5, 1),
+            visit_type="BASELINE",
+            created_by=self.admin,
+        )
+        OcularExamination.objects.create(
+            visit=visit,
+            spherical_power_right_eye="-1.50",
+        )
+
+        self.client.force_authenticate(user=self.admin)
+        resp = self.client.get(reverse("export-excel"), {"format": "csv", "sections": "A,F"})
+        self.assertEqual(resp.status_code, status.HTTP_202_ACCEPTED)
+        download_prefix = "/api/admin/exports/download/"
+        self.assertTrue(resp.data["result"].startswith(download_prefix))
+        disk_path = os.path.join(settings.MEDIA_ROOT, "exports", resp.data["result"][len(download_prefix):])
+        self.addCleanup(lambda p=disk_path: os.path.exists(p) and os.remove(p))
+
+        dl_resp = self.client.get(resp.data["result"])
+        self.assertEqual(dl_resp.status_code, status.HTTP_200_OK)
+        self.assertNotIn("no-store", dl_resp.get("Cache-Control", ""))
+        csv_text = b"".join(dl_resp.streaming_content).decode("utf-8")
+        rows = list(csv.reader(csv_text.splitlines()))
+        headers = rows[0]
+        formula_row = next(r for r in rows[1:] if r[headers.index("Student_ID")] == "STU-FORMULA-1")
+        self.assertEqual(formula_row[headers.index("Name")], "'=CMD|' /C calc'!A0")
+        self.assertEqual(formula_row[headers.index("Spherical_Power_RE")], "-1.50")
+
+        null_resp = self.client.get(f"{download_prefix}bad%00.csv")
+        self.assertEqual(null_resp.status_code, status.HTTP_404_NOT_FOUND)
+
+        self.client.force_authenticate(user=None)
+        schema_resp = self.client.get(reverse("schema"))
+        self.assertEqual(schema_resp.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_followup_overdue_metrics_exclude_completed_visits_and_track_next_followup_date(self):
+        """Completed past follow-ups are never overdue; past next_follow_up_date and past drafts are overdue."""
+        from django.utils.timezone import localdate, timedelta
+        from backend.clinic.models import ClinicalVisit
+
+        today = localdate()
+        clinician = User.objects.create_user(
+            username="overdue_clinician",
+            email="overdue_clinician@clinic.org",
+            password="StrongPass123!",
+            is_active=True,
+        )
+        Profile.objects.create(user=clinician, email_verified=True)
+
+        # 1. Completed past follow-up with future next_follow_up_date -> NOT overdue
+        completed_student = Student.objects.create(
+            student_id="STU-FU-DONE",
+            name="Completed Followup",
+            age=10,
+            gender="Female",
+            next_follow_up_date=today + timedelta(days=150),
+        )
+        ClinicalVisit.objects.create(
+            student=completed_student,
+            visit_date=today - timedelta(days=30),
+            visit_type="FOLLOW_UP",
+            status="submitted",
+            created_by=clinician,
+        )
+
+        # 2. Student whose next_follow_up_date is in the past -> OVERDUE (even with no follow-up row yet)
+        overdue_schedule_student = Student.objects.create(
+            student_id="STU-FU-LATE",
+            name="Overdue Scheduled",
+            age=11,
+            gender="Male",
+            next_follow_up_date=today - timedelta(days=10),
+        )
+        ClinicalVisit.objects.create(
+            student=overdue_schedule_student,
+            visit_date=today - timedelta(days=190),
+            visit_type="BASELINE",
+            status="submitted",
+            created_by=clinician,
+        )
+
+        # 3. Draft past follow-up -> OVERDUE
+        draft_student = Student.objects.create(
+            student_id="STU-FU-DRAFT",
+            name="Draft Past Followup",
+            age=9,
+            gender="Male",
+            next_follow_up_date=today - timedelta(days=5),
+        )
+        ClinicalVisit.objects.create(
+            student=draft_student,
+            visit_date=today - timedelta(days=5),
+            visit_type="FOLLOW_UP",
+            status="draft",
+            created_by=clinician,
+        )
+
+        # 4. Inactive student with past next_follow_up_date -> excluded from overdue
+        Student.objects.create(
+            student_id="STU-FU-INACT",
+            name="Inactive Student",
+            age=10,
+            gender="Female",
+            status="inactive",
+            next_follow_up_date=today - timedelta(days=20),
+        )
+
+        self.client.force_authenticate(user=clinician)
+        overview = self.client.get(reverse("user-overview"))
+        self.assertEqual(overview.status_code, status.HTTP_200_OK)
+        # Exactly 2 overdue students: overdue_schedule_student + draft_student (deduplicated)
+        self.assertEqual(overview.data["overdue_count"], 2)
+
+        # user_followups?status=overdue returns ONLY the draft past follow-up, NOT the submitted past follow-up
+        fu_overdue = self.client.get(reverse("user-followups"), {"status": "overdue"})
+        self.assertEqual(fu_overdue.status_code, status.HTTP_200_OK)
+        overdue_ids = [r["student_id"] for r in fu_overdue.data["results"]]
+        self.assertEqual(overdue_ids, ["STU-FU-DRAFT"])
+        self.assertEqual(fu_overdue.data["results"][0]["status"], "Overdue")
+
+        # user_followups?status=completed labels past submitted follow-up as "Completed" (not "Overdue")
+        fu_completed = self.client.get(reverse("user-followups"), {"status": "completed"})
+        self.assertEqual(fu_completed.status_code, status.HTTP_200_OK)
+        done_row = next(r for r in fu_completed.data["results"] if r["student_id"] == "STU-FU-DONE")
+        self.assertEqual(done_row["status"], "Completed")
+
+        # admin_overview missed_followups also matches 2 (excludes completed past follow-up)
+        self.client.force_authenticate(user=self.admin)
+        admin_ov = self.client.get("/api/admin/overview/")
+        self.assertEqual(admin_ov.status_code, status.HTTP_200_OK)
+        self.assertEqual(admin_ov.data["missed_followups"], 2)
+
+
+class StaticCacheBustingAndOfflineQueueTests(APITestCase):
+    """Verify Django {% static %} manifest cache-busting and user-scoped web offline queue."""
+
+    def test_all_spa_templates_use_django_static_tags_without_manual_query_versions(self):
+        for route_name in ("login", "signup", "user_dashboard", "admin_dashboard"):
+            resp = self.client.get(reverse(route_name))
+            self.assertEqual(resp.status_code, status.HTTP_200_OK, route_name)
+            html = resp.content.decode("utf-8")
+            self.assertNotIn("?v=", html, f"Found stale manual ?v= cache-buster in {route_name}")
+            self.assertIn("/static/js/utils.js", html, f"Missing static utils.js in {route_name}")
+
+    def test_compressed_manifest_staticfiles_storage_collects_and_hashes_all_assets(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from django.conf import settings
+        from django.core.management import call_command
+        from django.test import override_settings
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            storages_override = {
+                **settings.STORAGES,
+                "staticfiles": {
+                    "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+                },
+            }
+            with override_settings(STATIC_ROOT=tmpdir, STORAGES=storages_override):
+                call_command("collectstatic", "--noinput", "--clear", verbosity=0)
+                manifest_path = Path(tmpdir) / "staticfiles.json"
+                self.assertTrue(manifest_path.exists())
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                paths = manifest.get("paths", {})
+                for asset in (
+                    "js/utils.js",
+                    "js/login.js",
+                    "js/signup.js",
+                    "js/centralize.js",
+                    "js/user_dash.js",
+                    "js/admin_dash.js",
+                    "js/face_capture.js",
+                    "css/dashboard_sidebar.css",
+                    "css/user_dash.css",
+                    "css/admin_dash.css",
+                    "css/clinical_form.css",
+                ):
+                    self.assertIn(asset, paths)
+                    self.assertNotEqual(paths[asset], asset)
+
+                # Rendered HTML templates resolve to content-hashed URLs from the manifest
+                resp = self.client.get(reverse("user_dashboard"))
+                self.assertEqual(resp.status_code, status.HTTP_200_OK)
+                self.assertContains(resp, f"/static/{paths['js/user_dash.js']}")
+                self.assertContains(resp, f"/static/{paths['css/user_dash.css']}")
+
+    def test_web_utils_offline_queue_is_user_scoped(self):
+        from pathlib import Path
+        from django.conf import settings
+
+        utils_src = (settings.BASE_DIR.parent / "frontend" / "js" / "utils.js").read_text(encoding="utf-8")
+        self.assertIn("const OFFLINE_QUEUE_PREFIX = 'myopia_offline_queue:'", utils_src)
+        self.assertNotIn("const OFFLINE_QUEUE_KEY = 'myopia_offline_queue'", utils_src)
+        self.assertIn("getOfflineQueueOwner", utils_src)
+        self.assertIn("if (getOfflineQueueOwner() !== owner)", utils_src)
+
+
+

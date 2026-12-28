@@ -4,17 +4,22 @@ from datetime import timedelta
 import logging
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.contrib.auth.validators import UnicodeUsernameValidator
 from django.contrib.sessions.models import Session
 from django.core.cache import cache
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import DatabaseError, transaction
 from django.db.models import F
 from django.middleware.csrf import get_token, rotate_token
 from django.utils.timezone import now
-from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
-from backend.accounts.models import Profile
+from backend.accounts.models import Profile, USERNAME_MAX_LENGTH
 
 logger = logging.getLogger(__name__)
+_username_validator = UnicodeUsernameValidator()
 
 try:
     from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
@@ -56,8 +61,10 @@ def bump_token_version(user) -> int:
         Profile.objects.filter(pk=profile.pk).update(token_version=F("token_version") + 1)
         profile.refresh_from_db(fields=["token_version"])
         new_version = int(profile.token_version)
-    cache.delete(_token_version_cache_key(user.id))
-    return new_version
+        key = _token_version_cache_key(user.id)
+        cache.delete(key)
+        transaction.on_commit(lambda: cache.delete(key))
+        return new_version
 
 
 def resolve_client_type(request) -> tuple[str, bool]:
@@ -107,6 +114,114 @@ def mint_session_tokens(
     refresh["client"] = client_type
     refresh["session_started_at"] = started_ts
     return refresh
+
+
+def validate_username_value(raw_username) -> str:
+    """Validate and normalize a username value (string type, <=150 chars, valid chars, no '@')."""
+    if not isinstance(raw_username, str):
+        raise ValueError("Username must be a string.")
+
+    username = raw_username.strip()
+    if not username:
+        raise ValueError("Username is required.")
+
+    if len(username) > USERNAME_MAX_LENGTH:
+        raise ValueError(f"Username must be {USERNAME_MAX_LENGTH} characters or fewer.")
+
+    if "@" in username:
+        raise ValueError("Username cannot contain '@'.")
+
+    try:
+        _username_validator(username)
+    except DjangoValidationError as exc:
+        raise ValueError(exc.messages[0]) from exc
+
+    return username
+
+
+def lookup_user_for_login(login_value: str):
+    """Safely resolve a User by email or username without raising MultipleObjectsReturned."""
+    User = get_user_model()
+    if "@" in login_value:
+        exact = User.objects.filter(email=login_value).first()
+        if exact is not None:
+            return exact
+        matches = list(User.objects.filter(email__iexact=login_value)[:2])
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            logger.error("Ambiguous case-insensitive email match during login for %r", login_value)
+        return None
+
+    exact = User.objects.filter(username=login_value).first()
+    if exact is not None:
+        return exact
+    matches = list(User.objects.filter(username__iexact=login_value)[:2])
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        logger.error("Ambiguous case-insensitive username match during login for %r", login_value)
+    return None
+
+
+def _matches_current_token_version(user, token) -> bool:
+    token_tv = token.get("tv")
+    if token_tv is None or isinstance(token_tv, bool):
+        return False
+    try:
+        return int(token_tv) == get_user_token_version(user)
+    except (TypeError, ValueError):
+        return False
+
+
+def revoke_logout_tokens(*, refresh_token_str: str = "", access_token_str: str = "") -> bool:
+    """Blacklist the submitted refresh token and immediately revoke active access tokens.
+
+    Bumps `Profile.token_version` when the presented refresh or access token is valid
+    and matches the user's current token_version (preventing stale-token replay DoS),
+    so active access JWTs are rejected immediately with HTTP 401.
+    """
+    User = get_user_model()
+    version_bumped = False
+
+    if refresh_token_str:
+        try:
+            refresh = RefreshToken(refresh_token_str)
+        except TokenError:
+            refresh = None
+
+        if refresh is not None:
+            jti = refresh.get("jti")
+            already_blacklisted = False
+            if BlacklistedToken is not None and jti:
+                already_blacklisted = BlacklistedToken.objects.filter(token__jti=jti).exists()
+
+            try:
+                refresh.blacklist()
+            except TokenError:
+                already_blacklisted = True
+
+            if not already_blacklisted:
+                user_id = refresh.get("user_id")
+                user = User.objects.filter(id=user_id).first() if user_id is not None else None
+                if user is not None and _matches_current_token_version(user, refresh):
+                    bump_token_version(user)
+                    version_bumped = True
+
+    if not version_bumped and access_token_str:
+        try:
+            access = AccessToken(access_token_str)
+        except TokenError:
+            access = None
+
+        if access is not None:
+            user_id = access.get("user_id")
+            user = User.objects.filter(id=user_id).first() if user_id is not None else None
+            if user is not None and _matches_current_token_version(user, access):
+                bump_token_version(user)
+                version_bumped = True
+
+    return version_bumped
 
 
 def revoke_user_tokens(user) -> int:

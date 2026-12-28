@@ -22,6 +22,7 @@ from backend.config import views # Import the views module
 from drf_spectacular.views import SpectacularAPIView, SpectacularRedocView, SpectacularSwaggerView
 
 urlpatterns = [
+    path('healthz/', views.healthz_view, name='healthz'),
     path('', views.home_view, name='root'),
     path('login/', views.login_view, name='login'),
     path('signup/', views.signup_view, name='signup'),

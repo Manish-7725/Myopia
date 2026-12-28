@@ -2,6 +2,7 @@ from functools import wraps
 from django.core.cache import cache
 from rest_framework.response import Response
 from rest_framework import status
+from django.conf import settings
 
 from typing import Callable, TypeVar
 
@@ -22,10 +23,14 @@ def throttle_scope(scope: str) -> Callable[[F],F]:
     return decorator
 
 def get_client_ip(request):
-    """Safely extract client IP from X-Forwarded-For when behind a reverse proxy."""
-    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-    if x_forwarded_for:
-        return x_forwarded_for.split(',')[0].strip()
+    """Safely extract client IP from X-Forwarded-For honoring configured proxy hops."""
+    num_proxies = (getattr(settings, 'REST_FRAMEWORK', {}) or {}).get('NUM_PROXIES') or 0
+    if num_proxies > 0:
+        x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
+        if x_forwarded_for:
+            parts = [p.strip() for p in x_forwarded_for.split(',') if p.strip()]
+            if parts:
+                return parts[-num_proxies] if len(parts) >= num_proxies else parts[0]
     return request.META.get('REMOTE_ADDR') or '127.0.0.1'
 
 

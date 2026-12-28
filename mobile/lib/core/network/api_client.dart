@@ -82,6 +82,8 @@ class ApiClient {
   Future<String?> _executeRefresh() async {
     final refreshToken = await _storage.getRefreshToken();
     if (refreshToken == null || refreshToken.isEmpty) {
+      await _storage.clearAll();
+      onSessionExpired?.call();
       return null;
     }
 
@@ -106,7 +108,9 @@ class ApiClient {
       );
 
       final data = refreshResponse.data;
-      if (refreshResponse.statusCode == 200 && data is Map && data['access'] is String) {
+      if (refreshResponse.statusCode == 200 &&
+          data is Map &&
+          data['access'] is String) {
         final newAccessToken = data['access'] as String;
         final newRefreshToken = data['refresh'] as String?;
         await _storage.saveTokens(
@@ -123,7 +127,8 @@ class ApiClient {
         return newAccessToken;
       }
 
-      if (refreshResponse.statusCode == 401 || refreshResponse.statusCode == 403) {
+      if (refreshResponse.statusCode == 401 ||
+          refreshResponse.statusCode == 403) {
         shouldClearSession = true;
       }
     } on DioException catch (e) {
@@ -135,8 +140,6 @@ class ApiClient {
       }
     } catch (_) {
       // Keep local tokens intact for transient unexpected errors.
-    } finally {
-      refreshDio.close(force: false);
     }
 
     if (shouldClearSession) {

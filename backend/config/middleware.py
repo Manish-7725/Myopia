@@ -1,5 +1,8 @@
-import logging
+from django.conf import settings
+from django.utils.cache import patch_vary_headers
+from backend.core.decorators import get_client_ip
 
+import logging
 logger = logging.getLogger('audit')
 
 class AuditLoggingMiddleware:
@@ -18,8 +21,7 @@ class AuditLoggingMiddleware:
                 user = user_obj.username
             else:
                 user = 'Anonymous'
-            x_forwarded = request.META.get('HTTP_X_FORWARDED_FOR')
-            ip = x_forwarded.split(',')[0].strip() if x_forwarded else request.META.get('REMOTE_ADDR')
+            ip = get_client_ip(request)            
             logger.info(f"AUDIT: User '{user}' (IP: {ip}) accessed '{request.path}' via {request.method} - Status {response.status_code}")
         return response
 
@@ -49,8 +51,10 @@ class NoCacheMiddleware:
 
     def __call__(self, request):
         response = self.get_response(request)
+        if request.path.startswith(settings.STATIC_URL) or request.path.startswith('/api/admin/exports/download/'):
+            return response
         response["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response["Pragma"] = "no-cache"
         response["Expires"] = "0"
-        response["Vary"] = "Cookie, Authorization"
+        patch_vary_headers(response, ("Cookie", "Authorization"))
         return response
