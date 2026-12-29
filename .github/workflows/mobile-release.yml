@@ -1,0 +1,172 @@
+name: Build & Publish Android APK Update
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/mobile-release.yml'
+  workflow_dispatch:
+    inputs:
+      release_notes:
+        description: 'Release notes shown in the in-app update dialog'
+        required: false
+        default: 'Bug fixes and performance improvements.'
+      force_update:
+        description: 'Require users to update before continuing'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  release-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Parse version from mobile/pubspec.yaml
+        id: version
+        run: |
+          RAW_VERSION=$(grep -E '^version:[[:space:]]*' mobile/pubspec.yaml | head -n1 | sed -E 's/^version:[[:space:]]*//; s/[[:space:]]+$//')
+          VERSION_NAME="${RAW_VERSION%%+*}"
+          VERSION_CODE="${RAW_VERSION##*+}"
+          if [[ -z "$VERSION_NAME" || -z "$VERSION_CODE" || "$VERSION_NAME" == "$RAW_VERSION" ]]; then
+            echo "::error::mobile/pubspec.yaml version must follow X.Y.Z+N format (got: $RAW_VERSION)"
+            exit 1
+          fi
+          TAG="mobile-v${VERSION_NAME}-b${VERSION_CODE}"
+          APK_NAME="myopia-study-v${VERSION_NAME}-b${VERSION_CODE}.apk"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Parsed version=${VERSION_NAME} build=${VERSION_CODE} tag=${TAG}"
+
+      - name: Check release prerequisites
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if [[ "$HAS_KEYSTORE" != "true" ]]; then
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping signed APK publish: ANDROID_KEYSTORE_BASE64 secret is not configured yet."
+            exit 0
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Release $TAG already exists. Bump version in mobile/pubspec.yaml to publish a new APK update."
+            exit 0
+          fi
+
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Java 17
+        if: steps.check.outputs.should_release == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Flutter
+        if: steps.check.outputs.should_release == 'true'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies, analyze, and test
+        if: steps.check.outputs.should_release == 'true'
+        working-directory: mobile
+        run: |
+          flutter pub get
+          flutter analyze --no-pub
+          flutter test
+
+      - name: Decode Android signing keystore
+        if: steps.check.outputs.should_release == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/upload-keystore.jks"
+
+      - name: Build signed release APK
+        if: steps.check.outputs.should_release == 'true'
+        working-directory: mobile
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/upload-keystore.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          SECRET_API_BASE_URL: ${{ secrets.API_BASE_URL }}
+        run: |
+          TARGET_API_URL="${SECRET_API_BASE_URL:-https://35-200-221-5.sslip.io}"
+          MANIFEST_URL="https://github.com/${{ github.repository }}/releases/latest/download/version.json"
+          flutter build apk --release \
+            --dart-define="API_BASE_URL=${TARGET_API_URL}" \
+            --dart-define="UPDATE_MANIFEST_URL=${MANIFEST_URL}"
+
+      - name: Prepare release APK and version.json manifest
+        if: steps.check.outputs.should_release == 'true'
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          TAG: ${{ steps.version.outputs.tag }}
+          APK_NAME: ${{ steps.version.outputs.apk_name }}
+          INPUT_NOTES: ${{ github.event.inputs.release_notes }}
+          INPUT_FORCE: ${{ github.event.inputs.force_update }}
+        run: |
+          mkdir -p release-assets
+          cp "mobile/build/app/outputs/flutter-apk/app-release.apk" "release-assets/${APK_NAME}"
+          SHA256=$(sha256sum "release-assets/${APK_NAME}" | awk '{print $1}')
+          COMMIT_MSG=$(git log -1 --pretty=%s)
+          NOTES="${INPUT_NOTES:-$COMMIT_MSG}"
+          FORCE_BOOL="false"
+          if [[ "$INPUT_FORCE" == "true" ]]; then
+            FORCE_BOOL="true"
+          fi
+          APK_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/${APK_NAME}"
+          export SHA256 NOTES FORCE_BOOL APK_URL
+
+          python3 - <<'PY' > release-assets/version.json
+          import json, os
+          payload = {
+              "version_name": os.environ["VERSION_NAME"],
+              "version_code": int(os.environ["VERSION_CODE"]),
+              "apk_url": os.environ["APK_URL"],
+              "sha256": os.environ["SHA256"],
+              "release_notes": os.environ["NOTES"],
+              "force_update": os.environ["FORCE_BOOL"] == "true",
+          }
+          print(json.dumps(payload, indent=2))
+          PY
+          cat release-assets/version.json
+        # Export computed values for python3 block above
+        shell: bash
+
+      - name: Publish GitHub Release
+        if: steps.check.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          APK_NAME: ${{ steps.version.outputs.apk_name }}
+        run: |
+          gh release create "$TAG" \
+            "release-assets/${APK_NAME}" \
+            "release-assets/version.json" \
+            --title "Myopia Study Android v${VERSION_NAME} (build ${VERSION_CODE})" \
+            --notes "Automated signed Android release for v${VERSION_NAME} (build ${VERSION_CODE})." \
+            --latest
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "${{ runner.temp }}/upload-keystore.jks"

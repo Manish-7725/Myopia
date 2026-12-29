@@ -1,22 +1,59 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile/core/theme/app_theme.dart';
+import 'package:mobile/core/update/app_update_dialog.dart';
+import 'package:mobile/core/update/app_update_service.dart';
 import 'package:mobile/features/dashboard/presentation/screens/clinician_profile_screen.dart';
 import 'package:mobile/features/dashboard/presentation/screens/overview_screen.dart';
 import 'package:mobile/features/clinical_entry/presentation/screens/clinical_entry_wizard.dart';
 import 'package:mobile/features/students/presentation/screens/students_screen.dart';
 
 class DashboardShell extends StatefulWidget {
-  const DashboardShell({super.key});
+  final AppUpdateService? updateService;
+  final bool enableAutoUpdateCheck;
+
+  const DashboardShell({
+    super.key,
+    this.updateService,
+    this.enableAutoUpdateCheck = true,
+  });
 
   @override
   State<DashboardShell> createState() => _DashboardShellState();
 }
 
 class _DashboardShellState extends State<DashboardShell> {
+  static bool _hasCheckedUpdateThisSession = false;
+
   int _currentIndex = 0;
   int _screeningRevision = 0;
   final _overviewRefreshSignal = ValueNotifier<int>(0);
   final _studentsRefreshSignal = ValueNotifier<int>(0);
+  late final AppUpdateService _updateService =
+      widget.updateService ?? AppUpdateService();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.enableAutoUpdateCheck &&
+        !_hasCheckedUpdateThisSession &&
+        _updateService.isSupported) {
+      _hasCheckedUpdateThisSession = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _checkForAppUpdate();
+      });
+    }
+  }
+
+  Future<void> _checkForAppUpdate() async {
+    final result = await _updateService.checkForUpdate(silent: true);
+    if (!mounted || result == null || !result.hasUpdate) return;
+    await showAppUpdateDialog(
+      context: context,
+      updateService: _updateService,
+      installed: result.installed,
+      release: result.availableRelease!,
+    );
+  }
 
   @override
   void dispose() {
@@ -72,6 +109,7 @@ class _DashboardShellState extends State<DashboardShell> {
       // Tab 3: Clinician Profile & Password Management
       ClinicianProfileScreen(
         onProfileUpdated: () => _overviewRefreshSignal.value++,
+        updateService: _updateService,
       ),
     ];
 

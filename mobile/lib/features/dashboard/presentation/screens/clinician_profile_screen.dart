@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mobile/core/auth/local_auth_service.dart';
 import 'package:mobile/core/routing/app_router.dart';
 import 'package:mobile/core/theme/app_theme.dart';
+import 'package:mobile/core/update/app_update_dialog.dart';
+import 'package:mobile/core/update/app_update_service.dart';
 import 'package:mobile/features/auth/data/auth_repository.dart';
 import 'package:mobile/features/auth/presentation/logout_helper.dart';
 
@@ -9,12 +11,14 @@ class ClinicianProfileScreen extends StatefulWidget {
   final VoidCallback? onProfileUpdated;
   final AuthRepository? authRepository;
   final LocalAuthService? localAuthService;
+  final AppUpdateService? updateService;
 
   const ClinicianProfileScreen({
     super.key,
     this.onProfileUpdated,
     this.authRepository,
     this.localAuthService,
+    this.updateService,
   });
 
   @override
@@ -24,6 +28,7 @@ class ClinicianProfileScreen extends StatefulWidget {
 class _ClinicianProfileScreenState extends State<ClinicianProfileScreen> {
   late final AuthRepository _authRepo;
   late final LocalAuthService _localAuth;
+  late final AppUpdateService _updateService;
   final _formKey = GlobalKey<FormState>();
   final _usernameController = TextEditingController();
   final _currentPasswordController = TextEditingController();
@@ -31,8 +36,10 @@ class _ClinicianProfileScreenState extends State<ClinicianProfileScreen> {
   final _confirmPasswordController = TextEditingController();
 
   UserProfile? _profile;
+  InstalledAppVersion? _installedVersion;
   bool _isLoading = true;
   bool _isSaving = false;
+  bool _isCheckingUpdate = false;
   bool _changePassword = false;
   bool _biometricSupported = false;
   bool _biometricLockEnabled = true;
@@ -46,7 +53,59 @@ class _ClinicianProfileScreenState extends State<ClinicianProfileScreen> {
     super.initState();
     _authRepo = widget.authRepository ?? AuthRepository();
     _localAuth = widget.localAuthService ?? LocalAuthService();
+    _updateService = widget.updateService ?? AppUpdateService();
     _loadProfile();
+    _loadInstalledVersion();
+  }
+
+  Future<void> _loadInstalledVersion() async {
+    final version = await _updateService.getInstalledVersion();
+    if (!mounted || version == null) return;
+    setState(() => _installedVersion = version);
+  }
+
+  Future<void> _checkForUpdates() async {
+    if (_isCheckingUpdate) return;
+    setState(() => _isCheckingUpdate = true);
+    try {
+      final result = await _updateService.checkForUpdate(silent: false);
+      if (!mounted) return;
+      setState(() => _isCheckingUpdate = false);
+      if (result == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('In-app APK updates are available on Android devices.'),
+          ),
+        );
+        return;
+      }
+      if (result.hasUpdate) {
+        await showAppUpdateDialog(
+          context: context,
+          updateService: _updateService,
+          installed: result.installed,
+          release: result.availableRelease!,
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'You are on the latest version (${result.installed.displayLabel}).',
+            ),
+            backgroundColor: AppTheme.successColor,
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isCheckingUpdate = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          backgroundColor: AppTheme.errorColor,
+        ),
+      );
+    }
   }
 
   @override
@@ -470,6 +529,63 @@ class _ClinicianProfileScreenState extends State<ClinicianProfileScreen> {
                               ),
                             ),
                           ),
+                          if (_updateService.isSupported) ...[
+                            const SizedBox(height: 16),
+                            Card(
+                              elevation: 1,
+                              child: Padding(
+                                padding: const EdgeInsets.all(20.0),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    const Text(
+                                      'App Updates',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      _installedVersion != null
+                                          ? 'Installed: ${_installedVersion!.displayLabel}'
+                                          : 'Check for the latest signed release.',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: muted,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        minimumSize: const Size(
+                                          double.infinity,
+                                          46,
+                                        ),
+                                      ),
+                                      onPressed: _isCheckingUpdate
+                                          ? null
+                                          : _checkForUpdates,
+                                      icon: _isCheckingUpdate
+                                          ? const SizedBox(
+                                              width: 16,
+                                              height: 16,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                              ),
+                                            )
+                                          : const Icon(Icons.system_update),
+                                      label: Text(
+                                        _isCheckingUpdate
+                                            ? 'Checking for Updates...'
+                                            : 'Check for Updates',
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 16),
                           OutlinedButton.icon(
                             style: OutlinedButton.styleFrom(
