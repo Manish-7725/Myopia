@@ -31,6 +31,8 @@ db.sqlite3
 *.jks
 *.keystore
 key.properties
+docker-compose*.yml
+Caddyfile
 **/__pycache__
 **/*.pyc
 **/*.pyo

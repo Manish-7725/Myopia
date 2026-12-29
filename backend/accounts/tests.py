@@ -834,6 +834,51 @@ class AuthenticationSecurityTests(APITestCase):
         replay_client.cookies["access_token"] = stolen_access_cookie
         self.assertEqual(replay_client.get(reverse("user-profile")).status_code, status.HTTP_401_UNAUTHORIZED)
 
+    def test_ensure_superuser_command_is_idempotent_and_verifies_profile(self):
+        """ensure_superuser creates a verified admin once and preserves later password changes."""
+        import os
+        from unittest.mock import patch
+        from django.core.management import call_command
+
+        # 1. --if-configured exits cleanly when env vars are omitted
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("DJANGO_SUPERUSER_USERNAME", None)
+            os.environ.pop("DJANGO_SUPERUSER_PASSWORD", None)
+            call_command("ensure_superuser", if_configured=True)
+
+        # 2. Creates verified superuser who can immediately log in via /api/login/
+        env = {
+            "DJANGO_SUPERUSER_USERNAME": "vm_admin",
+            "DJANGO_SUPERUSER_EMAIL": "vm_admin@clinic.org",
+            "DJANGO_SUPERUSER_PASSWORD": "StrongAdminPassword#2026",
+        }
+        with patch.dict(os.environ, env, clear=False):
+            call_command("ensure_superuser", if_configured=True)
+
+        admin_user = User.objects.get(username="vm_admin")
+        self.assertTrue(admin_user.is_superuser)
+        self.assertTrue(admin_user.is_staff)
+        self.assertTrue(admin_user.is_active)
+        self.assertTrue(admin_user.profile.email_verified)
+
+        login_resp = self.client.post(
+            reverse("api-login"),
+            {"username": "vm_admin", "password": "StrongAdminPassword#2026"},
+            format="json",
+        )
+        self.assertEqual(login_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(login_resp.data["role"], "admin")
+
+        # 3. Subsequent container restarts preserve user-changed passwords unless --update-password
+        admin_user.set_password("UpdatedInPortal#2027")
+        admin_user.save(update_fields=["password"])
+        with patch.dict(os.environ, env, clear=False):
+            call_command("ensure_superuser", if_configured=True)
+
+        admin_user.refresh_from_db()
+        self.assertTrue(admin_user.check_password("UpdatedInPortal#2027"))
+
+
 
 
 

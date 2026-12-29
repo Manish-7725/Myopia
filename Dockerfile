@@ -30,9 +30,12 @@ USER appuser
 
 EXPOSE 8080
 
-# Cloud Run injects $PORT (default 8080). Optional RUN_MIGRATIONS_ON_STARTUP=true supports
-# single-instance bootstrap when a separate Cloud Run migration job is not used; exec keeps gunicorn PID 1.
-CMD if [ "${RUN_MIGRATIONS_ON_STARTUP:-false}" = "true" ]; then python manage.py migrate --noinput; fi \
+# Cloud Run / Docker Compose entrypoint: optional RUN_MIGRATIONS_ON_STARTUP=true runs
+# schema migrations and idempotent superuser bootstrap (when configured) before gunicorn takes PID 1.
+CMD if [ "${RUN_MIGRATIONS_ON_STARTUP:-false}" = "true" ]; then \
+        python manage.py migrate --noinput && \
+        python manage.py ensure_superuser --if-configured; \
+    fi \
     && exec gunicorn backend.config.wsgi:application \
         --bind 0.0.0.0:${PORT:-8080} \
         --workers 1 \
