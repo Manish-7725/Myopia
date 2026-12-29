@@ -85,6 +85,13 @@ android {
             }
         }
     }
+
+    lint {
+        // Work around AGP 9.3.1 + Kotlin 2.4.20 Android Lint JavaDocParser NoSuchMethodError
+        // during assembleRelease (lintVitalAnalyzeRelease).
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
 }
 
 kotlin {
