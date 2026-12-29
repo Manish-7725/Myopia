@@ -11,14 +11,12 @@ class _FakeBridge implements AppUpdatePlatformBridge {
   InstalledAppVersion installedVersion;
   String cacheDirPath;
   String computedSha256;
-  ApkInstallOutcome installOutcome;
   final List<String> installedPaths = [];
 
   _FakeBridge({
     required this.installedVersion,
     required this.cacheDirPath,
     required this.computedSha256,
-    this.installOutcome = ApkInstallOutcome.launched,
   });
 
   @override
@@ -33,7 +31,7 @@ class _FakeBridge implements AppUpdatePlatformBridge {
   @override
   Future<ApkInstallOutcome> installApk(String path) async {
     installedPaths.add(path);
-    return installOutcome;
+    return ApkInstallOutcome.launched;
   }
 }
 
